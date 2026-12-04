@@ -65,6 +65,9 @@ repositories {
     maven { url = 'https://maven.vaadin.com/vaadin-addons' }
 }
 
+// Security overrides of Spring Boot BOM managed versions.
+ext['jackson-bom.version'] = '3.1.7'
+
 dependencyManagement {
     imports {
         mavenBom "com.vaadin:vaadin-bom:25.3.0"
