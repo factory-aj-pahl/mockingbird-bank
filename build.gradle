@@ -83,6 +83,7 @@ dependencyManagement {
         dependency 'com.google.guava:guava:33.7.2-jre'
         dependency 'commons-beanutils:commons-beanutils:1.11.0'
         dependency 'org.codehaus.plexus:plexus-utils:3.6.1'
+        dependency 'org.jsoup:jsoup:1.23.2'
     }
 }
 
