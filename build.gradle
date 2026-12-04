@@ -81,6 +81,7 @@ dependencyManagement {
     // configurations; drop each once the upstream that pulls it in ships a fixed version.
     dependencies {
         dependency 'com.google.guava:guava:33.7.2-jre'
+        dependency 'commons-beanutils:commons-beanutils:1.11.0'
     }
 }
 
