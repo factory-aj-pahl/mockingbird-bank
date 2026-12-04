@@ -77,6 +77,11 @@ dependencyManagement {
         // that nested BOM import automatically in this setup.
         mavenBom "org.testcontainers:testcontainers-bom:2.0.5"
     }
+    // Security pins for transitive dependencies, including those of the Checkstyle/CPD tool
+    // configurations; drop each once the upstream that pulls it in ships a fixed version.
+    dependencies {
+        dependency 'com.google.guava:guava:33.7.2-jre'
+    }
 }
 
 dependencies {
