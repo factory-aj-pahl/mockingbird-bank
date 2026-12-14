@@ -8,6 +8,9 @@ name: QA
 # No preview deployments exist for this repo, so the branch is built as a
 # production jar and booted on the runner against a throwaway Postgres (the
 # "ci" target in .factory/skills/qa/config.yaml).
+#
+# When the report passes, publish-dockerhub pushes the tested image to
+# Docker Hub with PR-scoped tags (see that job).
 
 on:
   pull_request:
@@ -42,6 +45,8 @@ jobs:
        github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      qa_passed: ${{ steps.gate.outputs.passed }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -285,6 +290,22 @@ jobs:
             if [ -f qa-output.txt ]; then sed -i "s/${MOCKINGBIRD_DEV_PASSWORD}/***/g" qa-output.txt; fi
           fi
 
+      # Read by the publish-dockerhub job below. Only an agent run that
+      # finished on a PR can pass; the report then needs at least one PASS
+      # and no FAIL, BLOCKED or FLAKY row (scripts/qa-report-gate.py).
+      - name: Evaluate QA result
+        id: gate
+        if: always()
+        env:
+          QA_OUTCOME: ${{ steps.qa.outcome }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ "$QA_OUTCOME" = "success" ]; then
+            python3 scripts/qa-report-gate.py qa-results/report.md >> "$GITHUB_OUTPUT"
+          else
+            echo "QA gate: not evaluated (event $GITHUB_EVENT_NAME, QA step $QA_OUTCOME)"
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload QA artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -365,3 +386,112 @@ jobs:
           else
             gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F body=@comment.md > /dev/null
           fi
+
+  # Publishes the image QA just tested to Docker Hub, only when the report
+  # passed (see the "Evaluate QA result" step). This is the only job that
+  # gets the Docker Hub token; the agent job never sees it. PR images get
+  # pr-<number> and pr-<number>-<short head sha> tags and never latest.
+  # Like the qa job, it builds the PR merge ref, so the image matches what QA
+  # tested.
+  publish-dockerhub:
+    name: Push image to Docker Hub
+    needs: qa
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.qa.outputs.qa_passed == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGE_NAME: ajpahl1008/mockingbird-bank
+    steps:
+      - name: Check Docker Hub credentials
+        id: creds
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::warning::DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not set - skipping the Docker Hub push."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.creds.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Version/commit the app reports at /actuator/info - see scripts/build-metadata.sh.
+      - name: Collect build metadata
+        id: buildmeta
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ./scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
+          echo "HEAD_SHORT=${HEAD_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Derive image tags
+        id: meta
+        if: steps.creds.outputs.ok == 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          flavor: |
+            latest=false
+          tags: |
+            type=ref,event=pr
+            type=raw,value=pr-${{ github.event.pull_request.number }}-${{ steps.buildmeta.outputs.HEAD_SHORT }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.buildmeta.outputs.APP_VERSION }}
+
+      - name: Log in to Docker Hub
+        if: steps.creds.outputs.ok == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        if: steps.creds.outputs.ok == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      # Same platforms, provenance and SBOM as createDockerHubImage.zsh. The
+      # Dockerfile's build stage runs on the runner's own platform, so no
+      # QEMU emulation is needed for arm64.
+      - name: Build and push
+        id: push
+        if: steps.creds.outputs.ok == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          provenance: true
+          sbom: true
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.buildmeta.outputs.APP_VERSION }}
+            GIT_COMMIT=${{ steps.buildmeta.outputs.GIT_COMMIT }}
+            GIT_BRANCH=${{ steps.buildmeta.outputs.GIT_BRANCH }}
+            GIT_DIRTY=${{ steps.buildmeta.outputs.GIT_DIRTY }}
+            GIT_COMMIT_TIME=${{ steps.buildmeta.outputs.GIT_COMMIT_TIME }}
+          cache-from: type=gha,scope=dockerhub
+          cache-to: type=gha,scope=dockerhub,mode=max
+
+      - name: Summarize pushed tags
+        if: steps.push.outcome == 'success'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "### Pushed to Docker Hub"
+            echo
+            echo "$TAGS" | while IFS= read -r tag; do echo "- \`$tag\`"; done
+            echo
+            echo "Digest: \`$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

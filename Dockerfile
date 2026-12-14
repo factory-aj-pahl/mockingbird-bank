@@ -2,7 +2,9 @@
 # gradle/wrapper/gradle-wrapper.properties), so any JDK 21 image works
 # here; no need for a Gradle-specific base image, and no risk of the
 # build using a different Gradle version than local/CI does.
-FROM eclipse-temurin:21-jdk AS build
+# BUILDPLATFORM: the jar is platform-independent, so multi-arch builds compile
+# it once natively instead of running Gradle and Vaadin under QEMU emulation.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk AS build
 WORKDIR /workspace
 COPY . .
 # .dockerignore keeps .git out of the build context, so the commit/version
