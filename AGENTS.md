@@ -387,9 +387,13 @@ image. Both build scripts, `scripts/k3d-deploy.sh`, and both image-publishing
 workflows pass the build args from `scripts/build-metadata.sh`, so the image
 reports its real version and commit - see [Build version](#build-version).
 `createDockerHubImage.zsh` needs `docker login` done first and pushes
-to Docker Hub directly - there's no CI automation for that push yet (see
-`.github/workflows/publish-image.yml` for the closest automated equivalent,
-which publishes to GHCR on every push to `master` instead).
+to Docker Hub directly. The automated Docker Hub path is the
+`publish-dockerhub` job in `.github/workflows/qa.yml`: it pushes a PR's image
+only after that PR's QA report passes (see
+[Security & CI](#security--ci)). `.github/workflows/publish-image.yml`
+separately publishes to GHCR on every push to `master`. The Dockerfile's
+build stage runs on the build host's own platform (`$BUILDPLATFORM`), so
+multi-arch builds compile the jar once instead of under QEMU emulation.
 
 ## Code quality tooling
 
@@ -476,7 +480,13 @@ step needed.
   required on `master`, but its job succeeds even when QA reports failures,
   so read the report rather than the check status. Needs `FACTORY_API_KEY`; `QA_EVIDENCE_TOKEN` (a
   classic PAT with `repo` scope) is only used if `video_evidence` is turned on
-  in that config.
+  in that config. When the report has at least one PASS and no FAIL, BLOCKED
+  or FLAKY row (`scripts/qa-report-gate.py`), a separate `publish-dockerhub`
+  job pushes the image QA tested (the PR merge ref, for linux/amd64
+  and linux/arm64) to Docker Hub as `ajpahl1008/mockingbird-bank:pr-<number>`
+  and `pr-<number>-<short head sha>`, never `latest`. Only that job gets the
+  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` repository secrets; without them it
+  logs a warning and skips. It is not a required check.
 - **Branch protection**: the `Protect Master` ruleset on `master` requires a
   pull request and five status checks (`Build and test`, `Fast checks (lint,
   static analysis)`, `Analyze (java-kotlin)`, `droid-review`, `Functional QA
