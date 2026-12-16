@@ -128,7 +128,7 @@ working tree to the local k3d cluster (kube context `k3d-dev-k8s`, cluster
 ./scripts/k3d-deploy.sh down --purge-db  # delete the namespace, DB data included
 ```
 
-Each run does `docker build` (native arch, the same `Dockerfile` and
+Each run does a BuildKit `docker build` (native arch, the same `Dockerfile` and
 `scripts/build-metadata.sh` build args as releases, so the app reports its real
 version - see [Build version](#build-version)), `k3d image import`, then
 `kubectl apply -k` of `k8s/local/` with the image pinned to a unique per-build
@@ -145,6 +145,8 @@ actual URL. `*.localhost` resolves to 127.0.0.1, so no hosts-file edit is needed
   Ingress. The DB credentials in `k8s/local/kustomization.yaml` are throwaway
   local-only values. Postgres reads them only when it initializes an empty
   volume, so changing them needs `down --purge-db`.
+- The image build needs the Docker buildx plugin (BuildKit); the script stops
+  early with an install hint when it is missing (see [Docker image](#docker-image)).
 - Flip feature flags for a local deploy by adding `MOCKINGBIRD_FEATURE_FLAGS_<NAME>`
   entries to the ConfigMap generator in `k8s/local/kustomization.yaml`.
 - The top-level `k8s/*.yaml` files are Harness-templated manifests for the LAB
@@ -394,6 +396,11 @@ only after that PR's QA report passes (see
 separately publishes to GHCR on every push to `master`. The Dockerfile's
 build stage runs on the build host's own platform (`$BUILDPLATFORM`), so
 multi-arch builds compile the jar once instead of under QEMU emulation.
+Only BuildKit sets `$BUILDPLATFORM`, so every image build needs the Docker
+buildx plugin. Without it, `docker build` falls back to the legacy builder and
+fails on the Dockerfile's first line (`failed to parse platform`). Docker
+Desktop and Rancher Desktop ship buildx; on a plain Linux Docker install, add
+the `docker-buildx` (Ubuntu) or `docker-buildx-plugin` (Docker's repo) package.
 
 ## Code quality tooling
 
