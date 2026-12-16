@@ -586,8 +586,10 @@ step needed.
   `traceId`/`spanId` still reach the logs) but nothing is sent and nothing logs "Failed to export
   spans". Set `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` to a real collector to
   export; don't set it to an empty string, which still counts as set and creates an exporter.
-  `OtlpTracingExportConfigTest` checks that `application.yml` sets no endpoint. `ActuatorProbeObservationPredicate` keeps the
-  `/actuator/health` and `/actuator/info` probes out of traces. The k3d manifests and the QA
+  `OtlpTracingExportConfigTest` checks that `application.yml` sets no endpoint.
+  `ActuatorProbeTracingObservationHandler` keeps the `/actuator/health` and `/actuator/info`
+  probes (and their child observations) out of traces only; they still count in
+  `http.server.requests` (`ActuatorProbeTracingWiringTest`). The k3d manifests and the QA
   workflow also set sampling to `0.0`, since neither has a collector. `logging.pattern.level` also
   includes `traceId`/`spanId` from the same MDC mechanism as the correlation ID, so a log line
   and the trace it happened inside of cross-reference in either direction. To verify locally

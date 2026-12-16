@@ -25,8 +25,12 @@ Every log line during a request carries the same `correlationId` (see
 `com.mockingbirdbank.observability.CorrelationIdFilter`) and the same `traceId`/`spanId` (see
 [Distributed tracing](../../AGENTS.md#observability--resilience)). Spans only leave the app when
 `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` points at a collector; span export is off
-otherwise, so a "Failed to export spans" line means that variable is set to an address nothing
-answers on. Grep `analytics-events.log` or the regular
+otherwise. If export is on and failing, read the rest of the "Failed to export spans" line before
+choosing a cause: "Server responded with HTTP status code ..." (or a gRPC status) means the
+collector or a proxy answered and rejected the spans, for example 401/403 for expired credentials
+or 404 for a wrong path, and its error message follows; "The request could not be executed"
+means the endpoint was not reached at all (DNS, connection refused, TLS, timeout), and the
+exception after it says which. Grep `analytics-events.log` or the regular
 application log for one occurrence of the spiking error, then pull every line sharing that
 `correlationId`:
 

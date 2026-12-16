@@ -10,7 +10,9 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.otlp.OtlpTracingAutoConfiguration;
 import org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.otlp.OtlpTracingConnectionDetails;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
 /**
@@ -27,10 +29,19 @@ class OtlpTracingExportConfigTest {
             new ApplicationContextRunner()
                     .withConfiguration(AutoConfigurations.of(OtlpTracingAutoConfiguration.class))
                     .withInitializer(
-                            context ->
-                                    context.getEnvironment()
-                                            .getPropertySources()
-                                            .addLast(applicationYaml()));
+                            context -> {
+                                MutablePropertySources sources =
+                                        context.getEnvironment().getPropertySources();
+                                // A developer or CI shell may export the endpoint variable that
+                                // turns export on; only application.yml and the values a test
+                                // sets explicitly should decide here.
+                                sources.remove(
+                                        StandardEnvironment
+                                                .SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+                                sources.remove(
+                                        StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+                                sources.addLast(applicationYaml());
+                            });
 
     @Test
     void applicationYamlDoesNotSetAnEndpoint() {

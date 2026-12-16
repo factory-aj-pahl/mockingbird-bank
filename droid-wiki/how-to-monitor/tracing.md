@@ -14,7 +14,7 @@ The dependency is `org.springframework.boot:spring-boot-starter-opentelemetry` i
 
 Spring Boot creates the OTLP connection details and span exporter only when the endpoint property is present. Any value counts, including an empty string, so leave the variable unset rather than empty to keep export off. `src/test/java/com/mockingbirdbank/observability/OtlpTracingExportConfigTest.java` checks both cases against the real `application.yml`.
 
-`ActuatorProbeObservationPredicate` (`src/main/java/com/mockingbirdbank/observability/`) skips observations for `/actuator/health` and `/actuator/info`, including child observations such as Spring Security's filter chain, so health probes do not fill a collector.
+`ActuatorProbeTracingObservationHandler` (`src/main/java/com/mockingbirdbank/observability/`) keeps `/actuator/health` and `/actuator/info` out of traces, including child observations such as Spring Security's filter chain, so health probes do not fill a collector. It only affects tracing: those requests still count in the `http.server.requests` metric (see [Metrics](metrics.md)).
 
 ## Per environment
 
@@ -45,7 +45,7 @@ To trace a k3d deploy, add both env vars to the `configMapGenerator` in `k8s/loc
 
 ## What a trace contains
 
-Expect one server span per HTTP request. `build.gradle` declares no JDBC, JPA or Resilience4j tracing instrumentation, so database queries and circuit breaker decisions do not appear as child spans. `docs/runbooks/error-spike.md` suggests using the trace to see "which downstream call (database query, circuit breaker trip)" a request spent time on; with the current dependencies that detail is not in the trace.
+Expect one server span per HTTP request, except `/actuator/health` and `/actuator/info` (and their sub-paths), which produce none. `build.gradle` declares no JDBC, JPA or Resilience4j tracing instrumentation, so database queries and circuit breaker decisions do not appear as child spans. `docs/runbooks/error-spike.md` suggests using the trace to see "which downstream call (database query, circuit breaker trip)" a request spent time on; with the current dependencies that detail is not in the trace.
 
 Vaadin Flow sends each UI interaction as its own request, so one click is one trace, and a user session is many unrelated traces.
 
@@ -74,7 +74,7 @@ The correlation ID is not added to spans as an attribute. To go from a user repo
 | --- | --- |
 | `build.gradle` | `spring-boot-starter-opentelemetry` dependency |
 | `src/main/resources/application.yml` | Sampling, log pattern; the OTLP endpoint is deliberately not set |
-| `src/main/java/com/mockingbirdbank/observability/ActuatorProbeObservationPredicate.java` | Keeps health and info probes out of traces |
+| `src/main/java/com/mockingbirdbank/observability/ActuatorProbeTracingObservationHandler.java` | Keeps health and info probes out of traces |
 | `k8s/local/kustomization.yaml` | Sampling set to `0.0` for k3d |
 | `k8s/02-app-configmap.yaml` | LAB environment, no tracing overrides |
 | `src/main/java/com/mockingbirdbank/observability/CorrelationIdFilter.java` | The other request ID |

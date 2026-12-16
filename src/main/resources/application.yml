@@ -73,8 +73,8 @@ management:
   # logs "Failed to export spans". To collect traces, set
   # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT to a real collector (Jaeger, Tempo,
   # Datadog agent, ...), e.g. http://localhost:4318/v1/traces - see AGENTS.md's "Distributed
-  # tracing" section. ActuatorProbeObservationPredicate keeps /actuator/health and /actuator/info
-  # out of traces.
+  # tracing" section. ActuatorProbeTracingObservationHandler keeps /actuator/health and
+  # /actuator/info out of traces; they still count in http.server.requests.
   otlp:
     metrics:
       export:
