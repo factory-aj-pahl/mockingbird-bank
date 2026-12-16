@@ -89,7 +89,11 @@ deploy() {
     echo "== Mockingbird Bank: k3d deploy ($CONTEXT, image $image, version $version) =="
 
     echo "Building $image (native arch; first build takes a few minutes)..."
-    docker build "${build_args[@]}" -t "$image" -t "${IMAGE_REPO}:dev" .
+    # The Dockerfile's --platform=$BUILDPLATFORM only works under BuildKit; the
+    # legacy builder fails on it with a cryptic "failed to parse platform". With
+    # BuildKit forced, Docker 23+ without the buildx plugin stops with an install
+    # link instead, and older CLIs use their built-in BuildKit.
+    DOCKER_BUILDKIT=1 docker build "${build_args[@]}" -t "$image" -t "${IMAGE_REPO}:dev" .
 
     echo "Importing image into k3d cluster '$CLUSTER'..."
     k3d image import "$image" "${IMAGE_REPO}:dev" -c "$CLUSTER"

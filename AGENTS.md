@@ -128,7 +128,7 @@ working tree to the local k3d cluster (kube context `k3d-dev-k8s`, cluster
 ./scripts/k3d-deploy.sh down --purge-db  # delete the namespace, DB data included
 ```
 
-Each run does `docker build` (native arch, the same `Dockerfile` and
+Each run does a BuildKit `docker build` (native arch, the same `Dockerfile` and
 `scripts/build-metadata.sh` build args as releases, so the app reports its real
 version - see [Build version](#build-version)), `k3d image import`, then
 `kubectl apply -k` of `k8s/local/` with the image pinned to a unique per-build
@@ -145,6 +145,9 @@ actual URL. `*.localhost` resolves to 127.0.0.1, so no hosts-file edit is needed
   Ingress. The DB credentials in `k8s/local/kustomization.yaml` are throwaway
   local-only values. Postgres reads them only when it initializes an empty
   volume, so changing them needs `down --purge-db`.
+- The script forces BuildKit (`DOCKER_BUILDKIT=1`), which the Dockerfile needs. On
+  Docker 23+ without the buildx plugin, Docker stops with an install link (see
+  [Docker image](#docker-image)).
 - Flip feature flags for a local deploy by adding `MOCKINGBIRD_FEATURE_FLAGS_<NAME>`
   entries to the ConfigMap generator in `k8s/local/kustomization.yaml`.
 - The top-level `k8s/*.yaml` files are Harness-templated manifests for the LAB
@@ -387,9 +390,20 @@ image. Both build scripts, `scripts/k3d-deploy.sh`, and both image-publishing
 workflows pass the build args from `scripts/build-metadata.sh`, so the image
 reports its real version and commit - see [Build version](#build-version).
 `createDockerHubImage.zsh` needs `docker login` done first and pushes
-to Docker Hub directly - there's no CI automation for that push yet (see
-`.github/workflows/publish-image.yml` for the closest automated equivalent,
-which publishes to GHCR on every push to `master` instead).
+to Docker Hub directly. The automated Docker Hub path is the
+`publish-dockerhub` job in `.github/workflows/qa.yml`: it pushes a PR's image
+only after that PR's QA report passes (see
+[Security & CI](#security--ci)). `.github/workflows/publish-image.yml`
+separately publishes to GHCR on every push to `master`. The Dockerfile's
+build stage runs on the build host's own platform (`$BUILDPLATFORM`), so
+multi-arch builds compile the jar once instead of under QEMU emulation.
+Only BuildKit sets `$BUILDPLATFORM`, so every image build needs BuildKit.
+Without it, `docker build` falls back to the legacy builder and fails on the
+Dockerfile's first line (`failed to parse platform`). The two zsh image scripts
+call `docker buildx` directly, so they need the buildx plugin on any Docker
+version; `scripts/k3d-deploy.sh` needs it on Docker 23+ (older CLIs use their
+built-in BuildKit). Docker Desktop and Rancher Desktop ship buildx; on a plain
+Linux Docker install, add the `docker-buildx` (Ubuntu) or `docker-buildx-plugin` (Docker's repo) package.
 
 ## Code quality tooling
 
@@ -476,7 +490,13 @@ step needed.
   required on `master`, but its job succeeds even when QA reports failures,
   so read the report rather than the check status. Needs `FACTORY_API_KEY`; `QA_EVIDENCE_TOKEN` (a
   classic PAT with `repo` scope) is only used if `video_evidence` is turned on
-  in that config.
+  in that config. When the report has at least one PASS and no FAIL, BLOCKED
+  or FLAKY row (`scripts/qa-report-gate.py`), a separate `publish-dockerhub`
+  job pushes the image QA tested (the PR merge ref, for linux/amd64
+  and linux/arm64) to Docker Hub as `ajpahl1008/mockingbird-bank:pr-<number>`
+  and `pr-<number>-<short head sha>`, never `latest`. Only that job gets the
+  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` repository secrets; without them it
+  logs a warning and skips. It is not a required check.
 - **Branch protection**: the `Protect Master` ruleset on `master` requires a
   pull request and five status checks (`Build and test`, `Fast checks (lint,
   static analysis)`, `Analyze (java-kotlin)`, `droid-review`, `Functional QA
