@@ -145,8 +145,9 @@ actual URL. `*.localhost` resolves to 127.0.0.1, so no hosts-file edit is needed
   Ingress. The DB credentials in `k8s/local/kustomization.yaml` are throwaway
   local-only values. Postgres reads them only when it initializes an empty
   volume, so changing them needs `down --purge-db`.
-- The image build needs the Docker buildx plugin (BuildKit); the script stops
-  early with an install hint when it is missing (see [Docker image](#docker-image)).
+- The script forces BuildKit (`DOCKER_BUILDKIT=1`), which the Dockerfile needs. On
+  Docker 23+ without the buildx plugin, Docker stops with an install link (see
+  [Docker image](#docker-image)).
 - Flip feature flags for a local deploy by adding `MOCKINGBIRD_FEATURE_FLAGS_<NAME>`
   entries to the ConfigMap generator in `k8s/local/kustomization.yaml`.
 - The top-level `k8s/*.yaml` files are Harness-templated manifests for the LAB
@@ -396,9 +397,10 @@ only after that PR's QA report passes (see
 separately publishes to GHCR on every push to `master`. The Dockerfile's
 build stage runs on the build host's own platform (`$BUILDPLATFORM`), so
 multi-arch builds compile the jar once instead of under QEMU emulation.
-Only BuildKit sets `$BUILDPLATFORM`, so every image build needs the Docker
-buildx plugin. Without it, `docker build` falls back to the legacy builder and
-fails on the Dockerfile's first line (`failed to parse platform`). Docker
+Only BuildKit sets `$BUILDPLATFORM`, so every image build needs BuildKit (on
+Docker 23+, the buildx plugin). Without it, `docker build` falls back to the
+legacy builder and fails on the Dockerfile's first line
+(`failed to parse platform`). Docker
 Desktop and Rancher Desktop ship buildx; on a plain Linux Docker install, add
 the `docker-buildx` (Ubuntu) or `docker-buildx-plugin` (Docker's repo) package.
 
