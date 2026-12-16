@@ -402,8 +402,8 @@ Without it, `docker build` falls back to the legacy builder and fails on the
 Dockerfile's first line (`failed to parse platform`). The two zsh image scripts
 call `docker buildx` directly, so they need the buildx plugin on any Docker
 version; `scripts/k3d-deploy.sh` needs it on Docker 23+ (older CLIs use their
-built-in BuildKit). Docker Desktop and Rancher Desktop ship buildx; on a plain Linux Docker install, add
-the `docker-buildx` (Ubuntu) or `docker-buildx-plugin` (Docker's repo) package.
+built-in BuildKit). Docker Desktop and Rancher Desktop ship buildx; on a plain
+Linux Docker install, add the `docker-buildx` (Ubuntu) or `docker-buildx-plugin` (Docker's repo) package.
 
 ## Code quality tooling
 
