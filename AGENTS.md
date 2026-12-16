@@ -397,11 +397,12 @@ only after that PR's QA report passes (see
 separately publishes to GHCR on every push to `master`. The Dockerfile's
 build stage runs on the build host's own platform (`$BUILDPLATFORM`), so
 multi-arch builds compile the jar once instead of under QEMU emulation.
-Only BuildKit sets `$BUILDPLATFORM`, so every image build needs BuildKit (on
-Docker 23+, the buildx plugin). Without it, `docker build` falls back to the
-legacy builder and fails on the Dockerfile's first line
-(`failed to parse platform`). Docker
-Desktop and Rancher Desktop ship buildx; on a plain Linux Docker install, add
+Only BuildKit sets `$BUILDPLATFORM`, so every image build needs BuildKit.
+Without it, `docker build` falls back to the legacy builder and fails on the
+Dockerfile's first line (`failed to parse platform`). The two zsh image scripts
+call `docker buildx` directly, so they need the buildx plugin on any Docker
+version; `scripts/k3d-deploy.sh` needs it on Docker 23+ (older CLIs use their
+built-in BuildKit). Docker Desktop and Rancher Desktop ship buildx; on a plain Linux Docker install, add
 the `docker-buildx` (Ubuntu) or `docker-buildx-plugin` (Docker's repo) package.
 
 ## Code quality tooling
