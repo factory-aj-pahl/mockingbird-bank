@@ -45,19 +45,6 @@ preflight() {
     k3d cluster get "$CLUSTER" >/dev/null 2>&1 || { echo "k3d cluster '$CLUSTER' not found (set CLUSTER=...)." >&2; exit 1; }
 }
 
-# The Dockerfile's build stage uses --platform=$BUILDPLATFORM, which only
-# BuildKit sets. Without the buildx plugin, `docker build` falls back to the
-# legacy builder and fails on the Dockerfile's first line with a cryptic
-# "failed to parse platform" error.
-require_buildkit() {
-    if ! docker buildx version >/dev/null 2>&1; then
-        echo "Building the image needs BuildKit, but the Docker buildx plugin is missing." >&2
-        echo "Install it (e.g. 'apt-get install docker-buildx' or 'docker-buildx-plugin'), or use" >&2
-        echo "Docker Desktop / Rancher Desktop, which ship it." >&2
-        exit 1
-    fi
-}
-
 # Host port the k3d loadbalancer maps to the cluster's port 80 (Traefik).
 http_port() {
     docker port "k3d-${CLUSTER}-serverlb" 80/tcp 2>/dev/null | awk -F: 'NR==1 {print $NF}'
@@ -90,7 +77,6 @@ show_status() {
 
 deploy() {
     local tag image start url version metadata build_args
-    require_buildkit
     start=$(date +%s)
     tag="$(image_tag)"
     image="${IMAGE_REPO}:${tag}"
@@ -103,6 +89,10 @@ deploy() {
     echo "== Mockingbird Bank: k3d deploy ($CONTEXT, image $image, version $version) =="
 
     echo "Building $image (native arch; first build takes a few minutes)..."
+    # The Dockerfile's --platform=$BUILDPLATFORM only works under BuildKit; the
+    # legacy builder fails on it with a cryptic "failed to parse platform". With
+    # BuildKit forced, Docker 23+ without the buildx plugin stops with an install
+    # link instead, and older CLIs use their built-in BuildKit.
     DOCKER_BUILDKIT=1 docker build "${build_args[@]}" -t "$image" -t "${IMAGE_REPO}:dev" .
 
     echo "Importing image into k3d cluster '$CLUSTER'..."
