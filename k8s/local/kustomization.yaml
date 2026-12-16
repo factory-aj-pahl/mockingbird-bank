@@ -36,9 +36,9 @@ configMapGenerator:
       - VAADIN_LAUNCH_BROWSER=false
       - MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED=true
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75
-      # No OTLP collector runs in this cluster; without this the exporter logs
-      # an ERROR every few seconds. Set to 1.0 and add
-      # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT to collect traces.
+      # No OTLP collector runs in this cluster, and span export stays off
+      # unless MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT is set.
+      # To collect traces, set this to 1.0 and add that endpoint.
       - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=0.0
       # Feature flags can be flipped here per local deploy, e.g.:
       # - MOCKINGBIRD_FEATURE_FLAGS_SHOW_WELCOME_BANNER=true

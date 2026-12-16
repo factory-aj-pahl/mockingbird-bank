@@ -117,6 +117,12 @@ dependencies {
     // (currently spring-boot-starter-actuator) - same rationale as the four
     // dependencies just above.
     implementation 'io.micrometer:micrometer-core'
+    // ActuatorProbeTracingObservationHandler implements Micrometer Tracing's
+    // TracingObservationHandler on Micrometer's Observation API, so both are declared rather than
+    // relied on through micrometer-core and spring-boot-starter-opentelemetry - same rationale as
+    // above. Versions from Spring Boot's BOM.
+    implementation 'io.micrometer:micrometer-observation'
+    implementation 'io.micrometer:micrometer-tracing'
     // Circuit-breaking around AccountService/TransactionService's repository
     // calls - see ResilienceConfig. Pure Java, no Spring Boot integration
     // module needed (resilience4j-spring-boot3 targets Spring Boot 3's
@@ -153,6 +159,12 @@ dependencies {
     // instead of through Spring Boot's auto-configuration. Version from Spring Boot's BOM.
     testImplementation 'org.flywaydb:flyway-core'
     testImplementation 'org.springframework.security:spring-security-test'
+    // ActuatorProbeTracingWiringTest and OtlpTracingExportConfigTest inspect the OpenTelemetry SDK
+    // directly (span exporter, exported span data, the tracer provider). Version from the
+    // opentelemetry.version override above.
+    testImplementation 'io.opentelemetry:opentelemetry-api'
+    testImplementation 'io.opentelemetry:opentelemetry-sdk-common'
+    testImplementation 'io.opentelemetry:opentelemetry-sdk-trace'
     testImplementation 'com.vaadin:vaadin-testbench-junit5'
 }
 
@@ -270,8 +282,9 @@ dependencyAnalysis {
             includeDependency('org.springframework.boot:spring-boot-starter-test')
         }
         bundle('opentelemetry') {
-            // Pulled in transitively by testcontainers for its own tracing;
-            // never referenced by our test code.
+            // Pulled in transitively by testcontainers for its own tracing and by
+            // spring-boot-starter-opentelemetry. The few SDK modules our tests use directly
+            // are declared above; the rest are never referenced by test code.
             includeGroup('io.opentelemetry')
             includeDependency('org.testcontainers:testcontainers-junit-jupiter')
         }

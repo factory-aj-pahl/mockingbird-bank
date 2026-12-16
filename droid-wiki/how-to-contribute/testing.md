@@ -1,6 +1,6 @@
 # Testing
 
-The suite has 24 JUnit classes (109 test methods) under `src/test/java/com/mockingbirdbank/`, mirroring the main packages, plus a 4-test Playwright suite in `qa/` that drives a real browser. `./gradlew test` runs the JUnit side and needs Docker for the Testcontainers-backed classes.
+The suite has 27 JUnit classes (123 test methods) under `src/test/java/com/mockingbirdbank/`, mirroring the main packages, plus a 4-test Playwright suite in `qa/` that drives a real browser. `./gradlew test` runs the JUnit side and needs Docker for the Testcontainers-backed classes.
 
 ## Test layers
 
@@ -107,6 +107,9 @@ JaCoCo 0.8.12 runs as part of `check`. `jacocoTestReport` writes XML and HTML (`
 | `src/test/java/com/mockingbirdbank/observability/CorrelationIdFilterTest.java` | JUnit | Generate, reuse, MDC cleared on exception |
 | `src/test/java/com/mockingbirdbank/observability/ProfilingEndpointTest.java` | JUnit | Real JFR file written, status, double start, stop with nothing running |
 | `src/test/java/com/mockingbirdbank/observability/BuildVersionTest.java` | JUnit | Version, commit, branch, display format, missing metadata, startup log |
+| `src/test/java/com/mockingbirdbank/observability/ActuatorProbeTracingObservationHandlerTest.java` | JUnit | Which observations the probe tracing handler claims (health, info, sub-paths, context path, child observations during a probe) and that it never opens a span |
+| `src/test/java/com/mockingbirdbank/observability/ActuatorProbeTracingWiringTest.java` | `ApplicationContextRunner`, Spring Boot observation, metrics and OpenTelemetry auto-configuration, in-memory span exporter | Probe requests keep `http.server.requests` but export no spans or orphan child spans; other requests are traced with their child span; without the handler probes are traced |
+| `src/test/java/com/mockingbirdbank/observability/OtlpTracingExportConfigTest.java` | `ApplicationContextRunner` with `application.yml`, inherited environment removed | No OTLP endpoint in `application.yml`; no span exporter without one; an `OtlpHttpSpanExporter` once the endpoint is set |
 | `src/test/java/com/mockingbirdbank/config/FeatureFlagServiceTest.java` | JUnit | Defaults, overrides, `allFlags()` |
 | `src/test/java/com/mockingbirdbank/config/FeatureFlagsEndpointTest.java` | JUnit | Endpoint delegates to the service |
 | `src/test/java/com/mockingbirdbank/config/BusinessClockConfigTest.java` | JUnit | The business clock runs on America/New_York |

@@ -53,7 +53,7 @@ See [Logging](../how-to-monitor/logging.md).
 | `management.info.git.enabled` | (relaxed) | `true` | Re-enables the `git` section |
 | `management.info.git.mode` | (relaxed) | `simple` | Short commit, branch and commit time only |
 | `management.tracing.sampling.probability` | `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` | `1.0` | Fraction of requests traced. `k8s/local/kustomization.yaml` sets `0.0` because no collector runs in k3d |
-| `management.opentelemetry.tracing.export.otlp.endpoint` | `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | `http://localhost:4318/v1/traces` | OTLP/HTTP span export target. Nothing listening there is harmless |
+| `management.opentelemetry.tracing.export.otlp.endpoint` | `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` | not set | OTLP/HTTP span export target. Unset means no exporter and no export errors; an empty value still counts as set |
 | `management.otlp.metrics.export.enabled` | (relaxed) | `false` | Disables the OTLP metrics exporter that `spring-boot-starter-opentelemetry` brings in |
 | `management.endpoint.health.probes.enabled` | `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED` | not set (Spring Boot default) | Set to `true` in `k8s/local/kustomization.yaml` so `/actuator/health/liveness` exists for the k3d probes |
 

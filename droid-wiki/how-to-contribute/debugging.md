@@ -74,7 +74,7 @@ Both calls need an authenticated session and a valid Spring Security CSRF token;
 
 ## Tracing
 
-Every HTTP request becomes an OpenTelemetry span exported to `http://localhost:4318/v1/traces` by default. With no collector there, export fails quietly in the background. To see traces locally, run Jaeger as described in `AGENTS.md` under "Distributed tracing", then match the `traceId` in a log line to the trace in Jaeger. See [Tracing](../how-to-monitor/tracing.md).
+Every HTTP request becomes an OpenTelemetry span, but spans are only exported when `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` is set; by default nothing is sent. To see traces locally, run Jaeger and set that variable as described in `AGENTS.md` under "Distributed tracing", then match the `traceId` in a log line to the trace in Jaeger. See [Tracing](../how-to-monitor/tracing.md).
 
 ## Common errors
 

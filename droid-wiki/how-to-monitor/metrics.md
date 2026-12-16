@@ -54,7 +54,7 @@ The thresholds behind these numbers are on the [Resilience](../systems/resilienc
 
 ### JVM, HTTP and pool metrics
 
-`spring-boot-starter-actuator` registers Micrometer's standard binders without any code here. Expect names such as `jvm.memory.used`, `jvm.gc.pause`, `jvm.threads.live`, `process.cpu.usage`, `http.server.requests` and `hikaricp.connections.active`. Vaadin sends every UI round trip as an HTTP request to the same servlet, so `http.server.requests` is dominated by those round trips and says little about individual views; `product.events` is the per-view signal.
+`spring-boot-starter-actuator` registers Micrometer's standard binders without any code here. Expect names such as `jvm.memory.used`, `jvm.gc.pause`, `jvm.threads.live`, `process.cpu.usage`, `http.server.requests` and `hikaricp.connections.active`. Vaadin sends every UI round trip as an HTTP request to the same servlet, so `http.server.requests` is dominated by those round trips and says little about individual views; `product.events` is the per-view signal. Requests to `/actuator/health` and `/actuator/info` are counted in `http.server.requests` like any other request; `ActuatorProbeTracingObservationHandler` (`src/main/java/com/mockingbirdbank/observability/`) only keeps them out of traces.
 
 ## Option 1: expose the metrics endpoint
 

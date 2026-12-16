@@ -66,17 +66,15 @@ management:
       # request rather than risk missing the one that mattered. A busier deployment would dial
       # this down (e.g. 0.1) via MANAGEMENT_TRACING_SAMPLING_PROBABILITY.
       probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:1.0}
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          # Spring Boot's own default if unset - a collector at this address is optional, not
-          # required: with nothing listening there, the OTLP exporter just fails to send spans
-          # in the background (no impact on requests, nothing thrown into application code).
-          # Point it at a real collector (Jaeger, Tempo, Datadog agent, ...) via this env var to
-          # actually collect traces - see AGENTS.md's "Distributed tracing" section for how to
-          # verify that locally against a throwaway Jaeger container.
-          endpoint: ${MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+  # OTLP span export is opt-in: management.opentelemetry.tracing.export.otlp.endpoint is
+  # deliberately not set here. Spring Boot creates the OTLP span exporter only when that property
+  # is present (any value, even an empty string, counts), so with it unset spans are still created
+  # (traceId/spanId still reach the log pattern above) but nothing is sent anywhere and nothing
+  # logs "Failed to export spans". To collect traces, set
+  # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT to a real collector (Jaeger, Tempo,
+  # Datadog agent, ...), e.g. http://localhost:4318/v1/traces - see AGENTS.md's "Distributed
+  # tracing" section. ActuatorProbeTracingObservationHandler keeps /actuator/health and
+  # /actuator/info out of traces; they still count in http.server.requests.
   otlp:
     metrics:
       export:
