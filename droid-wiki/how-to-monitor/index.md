@@ -14,7 +14,7 @@ The code behind these signals is described in [Observability](../systems/observa
 | Application log | stdout (Logback `CONSOLE` appender) | `kubectl logs`, terminal for `bootRun` | Every line carries `[correlationId,traceId,spanId]`. No file appender for it. See [Logging](logging.md). |
 | Analytics events | `build/logs/analytics-events.log` relative to the working directory, also copied to stdout | `grep` the file, or grep `kubectl logs` for `event=` | In the image the working directory is `/app` (`Dockerfile`), and nothing mounts a volume there, so the file is lost with the pod. |
 | Product and breaker metrics | In-memory Micrometer registry | Not reachable today | `metrics` is not in `management.endpoints.web.exposure.include`. See [Metrics](metrics.md). |
-| Traces | OTLP exporter, default `http://localhost:4318/v1/traces` | Jaeger or another collector | Nothing listens on that address in either cluster. Sampling is `0.0` in k3d. See [Tracing](tracing.md). |
+| Traces | OTLP exporter, only when `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` is set | Jaeger or another collector | Neither cluster sets it, so nothing is exported. Sampling is `0.0` in k3d. See [Tracing](tracing.md). |
 | Feature flags | `/actuator/featureflags` | Authenticated session | Read-only. See [Feature flags](../features/feature-flags.md). |
 | JFR profiling | `/actuator/profiling` | Authenticated session, `GET`/`POST`/`DELETE` | Writes `.jfr` files to the pod's filesystem. See [Observability](../systems/observability.md#profiling-with-jfr). |
 | CI and image smoke test failures | Slack `#mbb-ops` | Slack | `master` pushes only, and only if `SLACK_ALERTS_WEBHOOK_URL` is set. See [Alerting](alerting.md). |
@@ -33,7 +33,7 @@ graph LR
     App --> OTLP[OTLP span exporter]
     App --> Actuator[Actuator health and info]
     Console --> Kubectl[kubectl logs]
-    OTLP -.->|only if a collector is running| Jaeger[Jaeger or other backend]
+    OTLP -.->|only if the endpoint is set| Jaeger[Jaeger or other backend]
     Registry -.->|metrics endpoint not exposed| NoReader[no reader today]
     Actuator --> Probes[k8s probes and curl]
     CI[GitHub Actions] --> Slack[Slack mbb-ops]

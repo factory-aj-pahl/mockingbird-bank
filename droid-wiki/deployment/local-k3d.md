@@ -107,7 +107,7 @@ Everything lives in namespace `mockingbird-bank-dev` and carries the labels `app
 | `VAADIN_LAUNCH_BROWSER` | `false` | No browser to open in a pod |
 | `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED` | `true` | Enables `/actuator/health/liveness` for the probes |
 | `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=75` | Size the heap from the 1Gi limit |
-| `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` | `0.0` | No OTLP collector runs in the cluster; without this the exporter logs an ERROR every few seconds |
+| `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` | `0.0` | No OTLP collector runs in the cluster. Span export is already off while no endpoint is set; sampling at `0.0` also skips creating spans |
 
 To collect traces, set the sampling probability to `1.0` and add `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`. See [Tracing](../how-to-monitor/tracing.md).
 

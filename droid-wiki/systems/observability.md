@@ -2,7 +2,7 @@
 
 Active contributors: ajpahl1008 (AJ Pahl)
 
-The `com.mockingbirdbank.observability` package holds three small components: a servlet filter that tags every request with a correlation ID, a custom Actuator endpoint that starts and stops JDK Flight Recorder recordings, and the `BuildVersion` bean. Tracing and HTTP/JVM metrics come from Spring Boot starters with no code in this package. This page covers the code; the how-to-monitor pages cover operating it.
+The `com.mockingbirdbank.observability` package holds four small components: a servlet filter that tags every request with a correlation ID, a custom Actuator endpoint that starts and stops JDK Flight Recorder recordings, the `BuildVersion` bean, and an observation predicate that keeps health and info probes out of traces. Tracing and HTTP/JVM metrics otherwise come from Spring Boot starters with no code in this package. This page covers the code; the how-to-monitor pages cover operating it.
 
 ## Purpose
 
@@ -16,16 +16,19 @@ The package answers three questions about a running instance without extra infra
 
 ```
 src/main/java/com/mockingbirdbank/observability/
+  ActuatorProbeObservationPredicate.java  no tracing for /actuator/health and /actuator/info
   BuildVersion.java          version, commit, branch; startup log line
   CorrelationIdFilter.java   X-Correlation-Id -> MDC and response header
   ProfilingEndpoint.java     /actuator/profiling, JFR start/stop
 src/test/java/com/mockingbirdbank/observability/
+  ActuatorProbeObservationPredicateTest.java
   BuildVersionTest.java
   CorrelationIdFilterTest.java
+  OtlpTracingExportConfigTest.java
   ProfilingEndpointTest.java
 ```
 
-Three main classes and three test classes, one test class per production class. The package is under the 90% per-class JaCoCo line-coverage gate.
+Four main classes with one test class each, plus `OtlpTracingExportConfigTest`, which checks the tracing configuration rather than a class in this package. The package is under the 90% per-class JaCoCo line-coverage gate.
 
 ## Key abstractions
 
@@ -33,6 +36,7 @@ Three main classes and three test classes, one test class per production class. 
 | --- | --- | --- |
 | `CorrelationIdFilter` | `src/main/java/com/mockingbirdbank/observability/CorrelationIdFilter.java` | `OncePerRequestFilter` at `Ordered.HIGHEST_PRECEDENCE`. Puts the ID in SLF4J MDC under `correlationId` and sets the `X-Correlation-Id` response header. |
 | `ProfilingEndpoint` | `src/main/java/com/mockingbirdbank/observability/ProfilingEndpoint.java` | `@Endpoint(id = "profiling")` with read, write and delete operations over one JFR `Recording`. |
+| `ActuatorProbeObservationPredicate` | `src/main/java/com/mockingbirdbank/observability/ActuatorProbeObservationPredicate.java` | `ObservationPredicate` bean. Returns `false` for the HTTP server observation of `/actuator/health` and `/actuator/info` (and their sub-paths), and for any other observation started while such a request is bound to `RequestContextHolder`, so Spring Security's filter-chain observations do not become traces of their own. |
 | `BuildVersion` | `src/main/java/com/mockingbirdbank/observability/BuildVersion.java` | Reads `BuildProperties`/`GitProperties`, backs the top bar label, logs the version on `ApplicationReadyEvent`. Covered in [Build version](../features/build-version.md). |
 
 ## How it works
@@ -83,7 +87,7 @@ Open the file in JDK Mission Control or VisualVM.
 
 These need no code in this package but feed the same signals:
 
-- **Tracing**: `spring-boot-starter-opentelemetry` in `build.gradle` creates a span per incoming HTTP request and exports via OTLP to `management.opentelemetry.tracing.export.otlp.endpoint` (default `http://localhost:4318/v1/traces`). Sampling is `management.tracing.sampling.probability`, default `1.0`. `k8s/local/kustomization.yaml` sets it to `0.0` because the k3d cluster has no collector. The starter's OTLP metrics exporter is disabled in `application.yml`.
+- **Tracing**: `spring-boot-starter-opentelemetry` in `build.gradle` creates a span per incoming HTTP request and exports via OTLP only when `management.opentelemetry.tracing.export.otlp.endpoint` is set; `application.yml` leaves it unset, so by default nothing is exported. Sampling is `management.tracing.sampling.probability`, default `1.0`. `k8s/local/kustomization.yaml` sets it to `0.0` because the k3d cluster has no collector. The starter's OTLP metrics exporter is disabled in `application.yml`.
 - **Metrics**: Actuator and Micrometer provide JVM and HTTP metrics. `AnalyticsEventService` adds `product.events` and `src/main/java/com/mockingbirdbank/resilience/ResilienceConfig.java` adds `resilience4j.circuitbreaker.*`. `metrics` is not in `management.endpoints.web.exposure.include`, so `/actuator/metrics` is not reachable over HTTP as configured.
 - **Log scrubbing**: every message passes through `ScrubbingMessageConverter` in `src/main/java/com/mockingbirdbank/config/logging/`, wired by `src/main/resources/logback-spring.xml`. See [Logging](../how-to-monitor/logging.md).
 
@@ -109,6 +113,8 @@ These need no code in this package but feed the same signals:
 | --- | --- |
 | `src/test/java/com/mockingbirdbank/observability/CorrelationIdFilterTest.java` | Generates an ID when none is sent, and the header matches what MDC held during the chain; reuses an incoming ID; clears MDC even when the chain throws. |
 | `src/test/java/com/mockingbirdbank/observability/ProfilingEndpointTest.java` | Start then stop writes a real non-empty `.jfr` file to a `@TempDir`; status tracks the recording; a second start and a stop with nothing running both return `error`. |
+| `src/test/java/com/mockingbirdbank/observability/ActuatorProbeObservationPredicateTest.java` | Health, info and their sub-paths are skipped (also below a servlet context path); other paths, look-alikes such as `/actuator/healthy`, requests without a URI and observations outside a request are kept; child observations follow the request bound to `RequestContextHolder`. |
+| `src/test/java/com/mockingbirdbank/observability/OtlpTracingExportConfigTest.java` | `application.yml` sets no OTLP endpoint; with it loaded there is no OTLP connection-details or span-exporter bean; setting the endpoint creates one `OtlpHttpSpanExporter`. |
 | `src/test/java/com/mockingbirdbank/observability/BuildVersionTest.java` | See [Build version](../features/build-version.md#tests). |
 | `src/test/java/com/mockingbirdbank/analytics/AnalyticsEventServiceTest.java` | Event lines include `correlationId=` only when MDC holds one. |
 
@@ -125,6 +131,7 @@ These need no code in this package but feed the same signals:
 | `src/main/java/com/mockingbirdbank/observability/CorrelationIdFilter.java` | Correlation ID filter |
 | `src/main/java/com/mockingbirdbank/observability/ProfilingEndpoint.java` | JFR endpoint |
 | `src/main/java/com/mockingbirdbank/observability/BuildVersion.java` | Build metadata bean |
+| `src/main/java/com/mockingbirdbank/observability/ActuatorProbeObservationPredicate.java` | Keeps probes out of traces |
 | `src/main/resources/application.yml` | Log pattern, endpoint exposure, tracing settings |
 | `src/main/resources/logback-spring.xml` | Appenders and scrubbing converter |
 | `src/main/java/com/mockingbirdbank/analytics/AnalyticsEventService.java` | Reads the correlation ID from MDC |

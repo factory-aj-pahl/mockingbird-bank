@@ -580,14 +580,22 @@ step needed.
 - **Distributed tracing**: `spring-boot-starter-opentelemetry` auto-instruments every incoming
   HTTP request as a span with zero application code (`management.tracing.sampling.probability`,
   default `1.0` - this app is small enough that sampling everything isn't a volume concern).
-  Spans export via OTLP to `management.opentelemetry.tracing.export.otlp.endpoint` (default
-  `http://localhost:4318/v1/traces` - Spring Boot's own default; no collector there is perfectly
-  fine, spans just don't go anywhere). `logging.pattern.level` also includes `traceId`/`spanId`
-  from the same MDC mechanism as the correlation ID, so a log line and the trace it happened
-  inside of cross-reference in either direction. To verify locally against a real trace backend:
+  Span export is opt-in: `application.yml` deliberately does not set
+  `management.opentelemetry.tracing.export.otlp.endpoint`, and Spring Boot creates the OTLP span
+  exporter only when that property is present. With it unset, spans still exist (so
+  `traceId`/`spanId` still reach the logs) but nothing is sent and nothing logs "Failed to export
+  spans". Set `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` to a real collector to
+  export; don't set it to an empty string, which still counts as set and creates an exporter.
+  `OtlpTracingExportConfigTest` checks that `application.yml` sets no endpoint. `ActuatorProbeObservationPredicate` keeps the
+  `/actuator/health` and `/actuator/info` probes out of traces. The k3d manifests and the QA
+  workflow also set sampling to `0.0`, since neither has a collector. `logging.pattern.level` also
+  includes `traceId`/`spanId` from the same MDC mechanism as the correlation ID, so a log line
+  and the trace it happened inside of cross-reference in either direction. To verify locally
+  against a real trace backend:
   ```
   docker run -d --name jaeger -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:latest
-  ./gradlew bootRun    # default OTLP endpoint already points at the container above
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://localhost:4318/v1/traces \
+    ./gradlew bootRun
   # use the app, then:
   curl http://localhost:16686/api/traces?service=mockingbird-bank
   # or open http://localhost:16686 in a browser

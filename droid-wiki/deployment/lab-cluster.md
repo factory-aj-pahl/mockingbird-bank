@@ -58,7 +58,7 @@ These files are not valid Kubernetes YAML until rendered, so `kubectl apply -f k
 
 There is no startup or liveness probe and no resource requests or limits, unlike `k8s/local/app.yaml`. A hung JVM stays in place but is removed from the Service once readiness fails. Readiness uses the full health endpoint, which includes the database check, so a Postgres outage takes the pod out of rotation without restarting it. See [Database down](../../docs/runbooks/database-down.md).
 
-Feature flags and tracing use the `application.yml` defaults, since the ConfigMap sets only the datasource URL. Tracing samples every request and exports to `http://localhost:4318/v1/traces`; with no collector there, spans are dropped. To change a flag, add a `MOCKINGBIRD_FEATURE_FLAGS_*` key to `k8s/02-app-configmap.yaml` and redeploy. See [Feature flags](../features/feature-flags.md).
+Feature flags and tracing use the `application.yml` defaults, since the ConfigMap sets only the datasource URL. Tracing samples every request, but no OTLP endpoint is set, so spans are not exported and no export errors are logged. To change a flag, add a `MOCKINGBIRD_FEATURE_FLAGS_*` key to `k8s/02-app-configmap.yaml` and redeploy. See [Feature flags](../features/feature-flags.md).
 
 ## MetalLB LoadBalancer
 

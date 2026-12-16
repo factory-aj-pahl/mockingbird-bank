@@ -44,7 +44,6 @@ Maintenance work found while documenting Mockingbird Bank, checked against the c
 | Low | Flag overrides need "no code change or redeploy"; they bind at startup, so a restart is needed | `AGENTS.md:250`, `src/main/resources/application.yml:94` |
 | Low | `AccountCard` listed as a `FeatureFlagService` user; `DashboardView` makes that decision | `AGENTS.md:254` |
 | Low | A build without args "reports `unknown`"; the version is actually `0.1.0-unknown` (commit and branch are `unknown`) | `AGENTS.md:315`, `Dockerfile:11` |
-| Low | Tracing section does not mention that k3d sets `MANAGEMENT_TRACING_SAMPLING_PROBABILITY=0.0` | `AGENTS.md` ("Distributed tracing"), see `k8s/local/kustomization.yaml:42` |
 
 ## Inefficiencies and UX nits
 

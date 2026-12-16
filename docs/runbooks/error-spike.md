@@ -22,9 +22,11 @@ curl -s 'http://<service-ip>/actuator/metrics/product.events?tag=outcome:error&t
 ## 2. Find one concrete failing request
 
 Every log line during a request carries the same `correlationId` (see
-`com.mockingbirdbank.observability.CorrelationIdFilter`) and, if distributed tracing is wired to
-a real collector, the same `traceId`/`spanId` (see [Distributed
-tracing](../../AGENTS.md#observability--resilience)). Grep `analytics-events.log` or the regular
+`com.mockingbirdbank.observability.CorrelationIdFilter`) and the same `traceId`/`spanId` (see
+[Distributed tracing](../../AGENTS.md#observability--resilience)). Spans only leave the app when
+`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` points at a collector; span export is off
+otherwise, so a "Failed to export spans" line means that variable is set to an address nothing
+answers on. Grep `analytics-events.log` or the regular
 application log for one occurrence of the spiking error, then pull every line sharing that
 `correlationId`:
 
