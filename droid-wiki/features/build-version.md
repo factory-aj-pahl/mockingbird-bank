@@ -8,15 +8,15 @@ Every build of Mockingbird Bank records its version, commit and branch, and the 
 
 | Build | Version | Example |
 | --- | --- | --- |
-| Local or master build | `<baseVersion>-<short sha>` | `0.3.0-ddec320` |
+| Local or master build, or manual QA smoke run | `<baseVersion>-<short sha>` | `0.3.0-ddec320` |
 | Same, with uncommitted changes | `<baseVersion>-<short sha>-dirty` | `0.3.0-ddec320-dirty` |
-| QA jar or PR image | `<baseVersion>-pr-<number>-<short head sha>` | `0.3.0-pr-23-f324b75` |
+| PR QA jar or PR image | `<baseVersion>-pr-<number>-<short head sha>` | `0.3.0-pr-23-f324b75` |
 | Tagged release `vX.Y.Z` | `X.Y.Z` | `0.3.0` |
 | No git info and no build args | `<baseVersion>-unknown` | `0.3.0-unknown` |
 
 `baseVersion` lives in `gradle.properties`. The short SHA is the first seven characters of the full commit hash.
 
-QA builds the PR merge ref in both the jar and the image. The version, Git commit and branch identify the real PR head, not GitHub's temporary merge commit. The first parent of the merge ref is recorded separately in `build.baseCommit` so you can identify the master revision included in the build.
+On PR runs, QA builds the PR merge ref in both the jar and the image. The version, Git commit and branch identify the real PR head, not GitHub's temporary merge commit. The first parent of the merge ref is recorded separately in `build.baseCommit` so you can identify the master revision included in the build. A manual QA smoke run uses checkout metadata and omits `build.baseCommit`.
 
 The app version is the canonical tag for images published by CI. PR images also retain `pr-<number>` and `pr-<number>-<short head sha>` aliases for the same digest. Pull the canonical tag to reference an image by the exact version the app reports.
 

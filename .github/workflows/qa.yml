@@ -447,10 +447,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          metadata="$(./scripts/build-metadata.sh)"
-          head_sha="$(printf '%s\n' "$metadata" | sed -n 's/^GIT_COMMIT=//p')"
-          printf '%s\nHEAD_SHORT=%s\n' "$metadata" "${head_sha:0:7}" >> "$GITHUB_OUTPUT"
+        run: ./scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
 
       - name: Derive image tags
         id: meta
@@ -463,7 +460,7 @@ jobs:
           tags: |
             type=raw,value=${{ steps.buildmeta.outputs.APP_VERSION }},priority=1000
             type=ref,event=pr
-            type=raw,value=pr-${{ github.event.pull_request.number }}-${{ steps.buildmeta.outputs.HEAD_SHORT }}
+            type=raw,value=pr-${{ github.event.pull_request.number }}-${{ steps.buildmeta.outputs.GIT_COMMIT_SHORT }}
           labels: |
             org.opencontainers.image.version=${{ steps.buildmeta.outputs.APP_VERSION }}
             org.opencontainers.image.revision=${{ steps.buildmeta.outputs.GIT_COMMIT }}
@@ -494,6 +491,9 @@ jobs:
         id: push
         if: steps.creds.outputs.ok == 'true'
         uses: docker/build-push-action@v6
+        env:
+          # A bare build arg lets Buildx read the branch without CSV parsing its value.
+          GIT_BRANCH: ${{ steps.buildmeta.outputs.GIT_BRANCH }}
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -508,7 +508,7 @@ jobs:
           build-args: |
             APP_VERSION=${{ steps.buildmeta.outputs.APP_VERSION }}
             GIT_COMMIT=${{ steps.buildmeta.outputs.GIT_COMMIT }}
-            GIT_BRANCH=${{ steps.buildmeta.outputs.GIT_BRANCH }}
+            GIT_BRANCH
             GIT_DIRTY=${{ steps.buildmeta.outputs.GIT_DIRTY }}
             GIT_COMMIT_TIME=${{ steps.buildmeta.outputs.GIT_COMMIT_TIME }}
             GIT_BASE_COMMIT=${{ steps.buildmeta.outputs.GIT_BASE_COMMIT }}

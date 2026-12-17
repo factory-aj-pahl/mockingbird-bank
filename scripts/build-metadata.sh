@@ -10,6 +10,7 @@
 #
 # On a PR merge ref, set PR_NUMBER, PR_HEAD_SHA and PR_HEAD_REF together to
 # report the real head and record the tested merge's first parent separately.
+# The KEY=value form also emits GIT_COMMIT_SHORT in PR mode for image tags.
 # Set APP_VERSION to override either computed version (releases use the tag).
 set -euo pipefail
 
@@ -87,4 +88,7 @@ if [[ "${1:-}" == "--docker-args" ]]; then
     echo
 else
     printf '%s\n' "${pairs[@]}"
+    if [[ -n "$base_commit" ]]; then
+        printf 'GIT_COMMIT_SHORT=%s\n' "$short_commit"
+    fi
 fi

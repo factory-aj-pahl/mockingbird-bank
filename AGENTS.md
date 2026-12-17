@@ -384,7 +384,8 @@ Two things feed it without any call-site code at all:
   `.github/workflows/release.yml` publishes that draft as the real GitHub
   Release for the tag, then builds and pushes a Docker image to GHCR tagged
   only `1.2.3`, without the Git tag's leading `v` (reusing the same `Dockerfile` as
-  `createLocalDockerImage.zsh`).
+  `createLocalDockerImage.zsh`). Versions shaped like `1.2.3-abcdef0` are reserved
+  for master images and rejected before publishing a release.
 
 ## Docker image
 
@@ -619,16 +620,16 @@ step needed.
   already has its own metrics story; see `application.yml` for why.)
 - **Deployment observability**: `.github/workflows/publish-image.yml` records a real [GitHub
   Deployment](https://docs.github.com/en/rest/deployments/deployments) for every image it
-  publishes, then actually boots that exact image against a throwaway Postgres and waits for
-  `/actuator/health` to report healthy before marking the deployment `success` - a bad image is
-  visible as a failed deployment even though the build/push step itself already succeeded. See
+  publishes. Failed version or tag verification records a failed deployment without booting it.
+  Otherwise it boots the verified digest against a throwaway Postgres and waits for
+  `/actuator/health` to report healthy before marking the deployment `success`. See
   the repo's Deployments tab, or `gh api repos/<owner>/<repo>/deployments`.
 - **Alerting**: a real Slack incoming webhook (`SLACK_ALERTS_WEBHOOK_URL` repo secret, posting to
   `#mbb-ops`) fires on two failure paths - `ci.yml`'s `notify-on-failure` job when either CI job
   fails on a push to `master` (not on PRs - those failures are already visible directly in the
   PR), and `publish-image.yml`'s smoke-test job when a just-published image fails its
-  post-deploy health check. Both degrade to a harmless no-op (logged, not failed) if the secret
-  isn't set, so a fork/local run of these workflows doesn't break on a missing secret.
+  version and tag verification or its post-deploy health check. If the secret isn't set, both
+  log that the alert was skipped without failing the workflow.
 - **Runbooks** (`docs/runbooks/`): concrete, copy-pasteable steps for the failure modes above
   actually surfacing in production - [app won't start](docs/runbooks/app-wont-start.md),
   [database down](docs/runbooks/database-down.md),

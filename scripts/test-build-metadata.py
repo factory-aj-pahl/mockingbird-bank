@@ -3,9 +3,11 @@
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
+from textwrap import dedent
 import unittest
 from zipfile import ZipFile
 
@@ -79,14 +81,14 @@ class BuildMetadataTest(unittest.TestCase):
         result = self.metadata(env={"APP_VERSION": "9.1.2"})
         self.assertTrue(result.stdout.startswith(b"APP_VERSION=9.1.2\n"))
 
-    def make_pr_merge(self):
+    def make_pr_merge(self, branch="feature/SED-1060"):
         initial = self.git("rev-parse", "HEAD")
-        self.git("checkout", "-qb", "feature/SED-1060")
+        self.git("checkout", "-qb", branch)
         head = self.commit("head", 1700000010, initial)
         self.git("checkout", "-q", "master")
         base = self.commit("base", 1700000020, initial)
         merge = self.commit("synthetic merge", 1700000030, base, head)
-        return {"PR_NUMBER": "23", "PR_HEAD_SHA": head, "PR_HEAD_REF": "feature/SED-1060"}, base, merge
+        return {"PR_NUMBER": "23", "PR_HEAD_SHA": head, "PR_HEAD_REF": branch}, base, merge
 
     def test_pr_merge_ref_uses_head_and_first_parent_even_in_shallow_checkout(self):
         env, base, merge = self.make_pr_merge()
@@ -105,11 +107,28 @@ class BuildMetadataTest(unittest.TestCase):
                     f"APP_VERSION={version}", f"GIT_COMMIT={head}", "GIT_BRANCH=feature/SED-1060",
                     f"GIT_DIRTY={str(dirty).lower()}", "GIT_COMMIT_TIME=1700000010",
                     f"GIT_BASE_COMMIT={base}",
+                    f"GIT_COMMIT_SHORT={head[:7]}",
                 ])
         override = self.metadata("--docker-args", env=env | {"APP_VERSION": "9.1.2"}, repo=checkout)
         self.assertEqual(override.returncode, 0, override.stderr)
         self.assertTrue(override.stdout.startswith(b"--build-arg APP_VERSION=9.1.2 "))
         self.assertIn(f"--build-arg GIT_BASE_COMMIT={base} ".encode(), override.stdout)
+        self.assertNotIn(b"GIT_COMMIT_SHORT", override.stdout)
+
+    def test_pr_publisher_uses_script_short_sha_and_preserves_quoted_ref(self):
+        ref = 'feature/csv,"quoted",name'
+        env, _, _ = self.make_pr_merge(ref)
+        result = self.metadata(env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"GIT_BRANCH={ref}\n".encode(), result.stdout)
+        workflow = (SCRIPTS.parent / ".github/workflows/qa.yml").read_text().split(
+            "\n  publish-dockerhub:\n", maxsplit=1
+        )[1]
+        self.assertIn('${{ steps.buildmeta.outputs.GIT_COMMIT_SHORT }}', workflow)
+        self.assertIn('GIT_BRANCH: ${{ steps.buildmeta.outputs.GIT_BRANCH }}', workflow)
+        build_args = workflow.split("build-args: |\n", maxsplit=1)[1].split("          cache-from:", maxsplit=1)[0]
+        self.assertIn("GIT_BRANCH", dedent(build_args).splitlines())
+        self.assertNotIn("GIT_BRANCH=", build_args)
 
     def test_rejects_incomplete_or_malformed_context(self):
         env, _, _ = self.make_pr_merge()
@@ -231,6 +250,127 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not resolve to the pushed digest", result.stderr)
         self.assertNotIn("create", self.log.read_text())
+
+
+class PublishDeploymentTest(unittest.TestCase):
+    workflow = (SCRIPTS.parent / ".github/workflows/publish-image.yml").read_text()
+    publish, deployment = workflow.split("\n  deployment-smoke-test:\n", maxsplit=1)
+
+    def test_failed_verification_does_not_skip_deployment_record_or_start_image(self):
+        self.assertIn(
+            "pushed_digest: ${{ steps.push.outcome == 'success' && steps.push.outputs.digest || '' }}",
+            self.publish,
+        )
+        job = self.deployment.split("\n    steps:\n", maxsplit=1)[0]
+        self.assertIn("needs: publish", job)
+        self.assertIn("if: ${{ !cancelled() && needs.publish.outputs.pushed_digest != '' }}", job)
+        self.assertIn("PUBLISH_RESULT: ${{ needs.publish.result }}", job)
+        self.assertIn("image: ${{ needs.publish.result == 'success' && 'postgres:16-alpine' || '' }}", job)
+        for name in (
+            "Log in to GHCR",
+            "Pull the image that was just published",
+            "Boot the image and wait for a healthy /actuator/health",
+        ):
+            with self.subTest(name=name):
+                self.assertIn("if: needs.publish.result == 'success'", self.step(name))
+        for name in (
+            "Pull the image that was just published",
+            "Boot the image and wait for a healthy /actuator/health",
+        ):
+            self.assertIn('"$IMAGE_NAME@$IMAGE_DIGEST"', self.step(name))
+
+    def step(self, name):
+        return self.deployment.split(f"\n      - name: {name}\n", maxsplit=1)[1].split(
+            "\n      - name:", maxsplit=1
+        )[0]
+
+    def test_report_records_guard_failure_instead_of_health_failure(self):
+        step = self.step("Report deployment status")
+        self.assertIn("if: always() && steps.create-deployment.outputs.id != ''", step)
+        self.assertIn("SMOKE_OUTCOME: ${{ steps.smoke_test.outcome }}", step)
+        script = dedent(step.split("run: |\n", maxsplit=1)[1])
+        for publish, smoke, state, reason in (
+            ("failure", "skipped", "failure", "did not pass version and tag verification"),
+            ("success", "failure", "failure", "failed to boot or become healthy"),
+            ("success", "success", "success", "reported UP"),
+        ):
+            with self.subTest(publish=publish, smoke=smoke), tempfile.TemporaryDirectory() as temp:
+                gh = Path(temp) / "gh"
+                gh.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >&2\n")
+                gh.chmod(0o755)
+                env = ENV | {
+                    "PATH": f"{temp}:{ENV['PATH']}", "GITHUB_REPOSITORY": "fixture/repo",
+                    "DEPLOYMENT_ID": "123", "PUBLISH_RESULT": publish, "SMOKE_OUTCOME": smoke,
+                }
+                result = subprocess.run(
+                    ["bash", "-c", script], capture_output=True, env=env, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("repos/fixture/repo/deployments/123/statuses\n", result.stderr)
+                self.assertIn(f"state={state}\n", result.stderr)
+                self.assertRegex(result.stderr, rf"description=.*{re.escape(reason)}")
+
+    def test_alert_distinguishes_verification_and_health_failure(self):
+        step = self.step("Notify Slack if verification or the smoke test failed")
+        self.assertIn("if: ${{ !cancelled() && (failure() || needs.publish.result == 'failure') }}", step)
+        script = dedent(step.split("run: |\n", maxsplit=1)[1])
+        with tempfile.TemporaryDirectory() as temp:
+            curl = Path(temp) / "curl"
+            curl.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n")
+            curl.chmod(0o755)
+            for publish, webhook, reason in (
+                ("failure", "fixture", "was not booted"),
+                ("success", "fixture", "never reported healthy"),
+                ("failure", "", None),
+            ):
+                with self.subTest(publish=publish, webhook=bool(webhook)):
+                    env = ENV | {
+                        "PATH": f"{temp}:{ENV['PATH']}", "PUBLISH_RESULT": publish,
+                        "SLACK_WEBHOOK_URL": webhook, "RUN_URL": "https://example.invalid/run",
+                        "IMAGE_TAG": "ghcr.io/fixture/repo:sha-deadbee",
+                    }
+                    result = subprocess.run(
+                        ["bash", "-c", script], capture_output=True, env=env, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    if reason:
+                        self.assertIn(reason, result.stdout)
+                        self.assertIn("ghcr.io/fixture/repo:sha-deadbee", result.stdout)
+                    else:
+                        self.assertEqual("", result.stdout)
+                        self.assertIn("skipping Slack notification", result.stderr)
+
+
+class ReleaseVersionTest(unittest.TestCase):
+    def test_version_gate_reserves_master_tags_before_release_side_effects(self):
+        workflow = (SCRIPTS.parent / ".github/workflows/release.yml").read_text()
+        prefix, script_and_steps = workflow.split(
+            "      - name: Determine version from tag\n        id: version\n        run: |\n",
+            maxsplit=1,
+        )
+        self.assertNotIn("release-drafter/release-drafter", prefix)
+        script, remaining = script_and_steps.split("\n      - name:", maxsplit=1)
+        self.assertIn("release-drafter/release-drafter", remaining)
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "output"
+            for ref, rejected in (
+                ("v0.3.0-deadbee", True), ("v1.2.3-1234567", True),
+                ("v0.3.0", False), ("v1.2.3-rc.1", False), ("v1.2.3-abcdef01", False),
+            ):
+                with self.subTest(ref=ref):
+                    output.write_text("")
+                    result = subprocess.run(
+                        ["bash", "-c", dedent(script)],
+                        env=ENV | {"GITHUB_REF_NAME": ref, "GITHUB_OUTPUT": str(output)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    if rejected:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("reserved for master image tags", result.stderr)
+                        self.assertEqual(output.read_text(), "")
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(output.read_text(), f"version={ref[1:]}\n")
 
 
 if __name__ == "__main__":

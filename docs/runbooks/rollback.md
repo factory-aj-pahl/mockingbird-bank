@@ -8,9 +8,9 @@ Symptoms: the newest deploy is the actual problem - errors/crashes started right
 Every push to `master` that gets built produces a GHCR image tagged both `<app version>` and
 `sha-<full commit sha>` (`.github/workflows/publish-image.yml`), and records a real [GitHub
 Deployment](https://github.com/ajpahl1008/mockingbird-bank/deployments) with a `success`/
-`failure` status from that workflow's post-publish smoke test (it actually boots the image
-against Postgres and checks `/actuator/health` before marking it successful - a deploy marked
-`failure` there never passed even that basic bar). Check that list (or `git log --oneline
+`failure` status. An image that fails version or tag verification is recorded without booting
+it. Otherwise, the workflow boots the verified digest against Postgres and checks
+`/actuator/health` before marking it successful. Check that list (or `git log --oneline
 master`) to find the last commit sha whose deployment was healthy.
 
 ```bash
