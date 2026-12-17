@@ -265,6 +265,7 @@ class PublishDeploymentTest(unittest.TestCase):
         self.assertIn("needs: publish", job)
         self.assertIn("if: ${{ !cancelled() && needs.publish.outputs.pushed_digest != '' }}", job)
         self.assertIn("PUBLISH_RESULT: ${{ needs.publish.result }}", job)
+        self.assertIn("IMAGE_DIGEST: ${{ needs.publish.outputs.pushed_digest }}", job)
         self.assertIn("image: ${{ needs.publish.result == 'success' && 'postgres:16-alpine' || '' }}", job)
         for name in (
             "Log in to GHCR",
@@ -314,6 +315,9 @@ class PublishDeploymentTest(unittest.TestCase):
         step = self.step("Notify Slack if verification or the smoke test failed")
         self.assertIn("if: ${{ !cancelled() && (failure() || needs.publish.result == 'failure') }}", step)
         script = dedent(step.split("run: |\n", maxsplit=1)[1])
+        image = "ghcr.io/fixture/repo"
+        digest = "sha256:" + "a1" * 32
+        stale_tag = f"{image}:sha-deadbee"
         with tempfile.TemporaryDirectory() as temp:
             curl = Path(temp) / "curl"
             curl.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n")
@@ -327,15 +331,15 @@ class PublishDeploymentTest(unittest.TestCase):
                     env = ENV | {
                         "PATH": f"{temp}:{ENV['PATH']}", "PUBLISH_RESULT": publish,
                         "SLACK_WEBHOOK_URL": webhook, "RUN_URL": "https://example.invalid/run",
-                        "IMAGE_TAG": "ghcr.io/fixture/repo:sha-deadbee",
+                        "IMAGE_NAME": image, "IMAGE_DIGEST": digest, "IMAGE_TAG": stale_tag,
                     }
                     result = subprocess.run(
                         ["bash", "-c", script], capture_output=True, env=env, text=True, check=False,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     if reason:
-                        self.assertIn(reason, result.stdout)
-                        self.assertIn("ghcr.io/fixture/repo:sha-deadbee", result.stdout)
+                        self.assertIn(f"pushed image `{image}@{digest}` {reason}", result.stdout)
+                        self.assertNotIn(stale_tag, result.stdout)
                     else:
                         self.assertEqual("", result.stdout)
                         self.assertIn("skipping Slack notification", result.stderr)

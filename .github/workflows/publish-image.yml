@@ -220,7 +220,6 @@ jobs:
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          IMAGE_TAG: ${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}
         run: |
           set -euo pipefail
           if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
@@ -235,6 +234,6 @@ jobs:
             reason="was not booted"
           fi
           text=":red_circle: *$title*
-          <$RUN_URL|View run> - image \`$IMAGE_TAG\` $reason"
+          <$RUN_URL|View run> - pushed image \`$IMAGE_NAME@$IMAGE_DIGEST\` $reason"
           payload=$(jq -n --arg text "$text" '{text: $text}')
           curl -sf -X POST -H 'Content-type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
