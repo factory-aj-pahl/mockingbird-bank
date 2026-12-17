@@ -1,6 +1,7 @@
 """Exercise the publishing scripts without credentials, Docker, or network access."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -284,6 +285,52 @@ class PublishDeploymentTest(unittest.TestCase):
         return self.deployment.split(f"\n      - name: {name}\n", maxsplit=1)[1].split(
             "\n      - name:", maxsplit=1
         )[0]
+
+    def test_create_deployment_describes_the_pushed_digest_and_actual_action(self):
+        script = dedent(self.step("Create GitHub deployment").split("run: |\n", maxsplit=1)[1])
+        commit = "d" * 40
+        image = "ghcr.io/fixture/repo"
+        digest = "sha256:" + "a1" * 32
+        for publish, description in (("success", "Smoke test"), ("failure", "Verification failed")):
+            with self.subTest(publish=publish), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                gh = root / "gh"
+                gh.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+    "api repos/fixture/repo/deployments --input - --jq .id")
+        cat > "$FIXTURE_PAYLOAD"
+        printf '%s\\n' 123
+        ;;
+    "api repos/fixture/repo/deployments/123/statuses "*)
+        printf '%s\\n' "$@" > "$FIXTURE_STATUS"
+        ;;
+    *) exit 1 ;;
+esac
+""")
+                gh.chmod(0o755)
+                payload = root / "payload"
+                status = root / "status"
+                outputs = root / "outputs"
+                env = ENV | {
+                    "PATH": f"{temp}:{ENV['PATH']}", "PUBLISH_RESULT": publish,
+                    "IMAGE_NAME": image, "IMAGE_DIGEST": digest, "GITHUB_SHA": commit,
+                    "GITHUB_REPOSITORY": "fixture/repo", "GITHUB_OUTPUT": str(outputs),
+                    "FIXTURE_PAYLOAD": str(payload), "FIXTURE_STATUS": str(status),
+                }
+                result = subprocess.run(
+                    ["bash", "-c", script], capture_output=True, env=env, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(payload.read_text()), {
+                    "ref": commit, "environment": "production", "auto_merge": False,
+                    "required_contexts": [], "description": f"{description}: {image}@{digest}",
+                })
+                self.assertEqual(outputs.read_text(), "id=123\n")
+                if publish == "success":
+                    self.assertIn("state=in_progress", status.read_text().splitlines())
+                else:
+                    self.assertFalse(status.exists())
 
     def test_report_records_guard_failure_instead_of_health_failure(self):
         step = self.step("Report deployment status")

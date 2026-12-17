@@ -61,7 +61,7 @@ The resolved version is only a suggestion. `release.yml` uses whatever tag you p
 4. Builds and pushes with `docker/build-push-action@v6`, passing the five build args and using the GitHub Actions cache (`type=gha`).
 5. Checks that each published tag resolves to the pushed digest and that one tag matches the version inside the image's jar. A tag check also rejects the moving `latest` tag before any push.
 
-The job exports the full SHA tag for display and the pushed digest for the smoke test.
+The job exports the pushed digest for the Deployment record, smoke test, and alerts.
 
 ### deployment-smoke-test
 

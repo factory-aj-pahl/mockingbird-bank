@@ -26,7 +26,6 @@ jobs:
     name: Build and push image
     runs-on: ubuntu-latest
     outputs:
-      sha_tag: sha-${{ github.sha }}
       # Keep this output when the push succeeded but the verification step failed.
       pushed_digest: ${{ steps.push.outcome == 'success' && steps.push.outputs.digest || '' }}
     steps:
@@ -132,14 +131,19 @@ jobs:
           # all running in parallel with this workflow, not a prerequisite for it) is still
           # pending or has failed for an unrelated reason. That's a raw JSON body, not
           # per-field -f/-F, hence --input here instead.
+          if [ "$PUBLISH_RESULT" = "success" ]; then
+            description="Smoke test: $IMAGE_NAME@$IMAGE_DIGEST"
+          else
+            description="Verification failed: $IMAGE_NAME@$IMAGE_DIGEST"
+          fi
           payload=$(jq -n \
-            --arg ref "${{ github.sha }}" \
-            --arg description "Smoke test for ${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}" \
+            --arg ref "$GITHUB_SHA" \
+            --arg description "$description" \
             '{ref: $ref, environment: "production", auto_merge: false, required_contexts: [], description: $description}')
-          deployment_id=$(echo "$payload" | gh api "repos/${{ github.repository }}/deployments" --input - --jq .id)
+          deployment_id=$(echo "$payload" | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
           echo "id=$deployment_id" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH_RESULT" = "success" ]; then
-            gh api "repos/${{ github.repository }}/deployments/$deployment_id/statuses" \
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment_id/statuses" \
               -f state=in_progress \
               -f description="Booting the published image and waiting on /actuator/health" \
               >/dev/null
