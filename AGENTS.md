@@ -307,6 +307,11 @@ app rather than by remembering which image tag got pushed.
 - **Version string**: `<baseVersion>-<short sha>`, plus `-dirty` if the working tree had
   uncommitted changes - e.g. `0.1.0-09f771a`. `baseVersion` lives in `gradle.properties`. A tagged
   release (`release.yml`) passes `-PappVersion` instead, so `v0.2.0` builds as plain `0.2.0`.
+- **PR builds**: QA and the published PR image both build the merge ref but report the real PR head
+  SHA and branch. The app version is `<baseVersion>-pr-<number>-<short head sha>`.
+  `build.baseCommit` in `/actuator/info` and the startup log identifies the master commit
+  included in the merge ref. The endpoint keeps its short `git.commit.id`; the jar's metadata
+  and OCI revision record the full head SHA. Non-PR builds omit `build.baseCommit`.
 - **Where it comes from**: the top of `build.gradle` resolves the commit, branch, dirty flag and
   commit time from `git`; Spring Boot's `buildInfo()` writes `build-info.properties` (in `META-INF`) and
   `./gradlew generateGitProperties` writes `git.properties`. Build time is recorded only for image
@@ -314,9 +319,14 @@ app rather than by remembering which image tag got pushed.
   local test run out of date.
 - **Docker builds**: `.dockerignore` excludes `.git`, so `scripts/build-metadata.sh` computes the
   same values from the host checkout and every image build path passes them as build args
-  (`APP_VERSION`, `GIT_COMMIT`, `GIT_BRANCH`, `GIT_DIRTY`, `GIT_COMMIT_TIME`). A `docker build`
-  without them still works; the app just reports `unknown`. The image also carries
+  (`APP_VERSION`, `GIT_COMMIT`, `GIT_BRANCH`, `GIT_DIRTY`, `GIT_COMMIT_TIME`, and
+  `GIT_BASE_COMMIT` for PR images). A `docker build` without them still works: the app reports
+  `<baseVersion>-unknown` and an unknown commit. The image also carries
   `org.opencontainers.image.version`/`revision` labels (`docker inspect`).
+- **Published tags**: the app version is the canonical tag. Master also publishes
+  `sha-<full sha>`, releases publish only the version, and PR builds retain both PR aliases.
+  The publishing workflows reject the `latest` tag and verify the version in the pushed jar
+  against the tags at the published digest.
 
 To check what's running:
 
@@ -373,8 +383,9 @@ Two things feed it without any call-site code at all:
   ```
   `.github/workflows/release.yml` publishes that draft as the real GitHub
   Release for the tag, then builds and pushes a Docker image to GHCR tagged
-  both `v1.2.3` and `latest` (reusing the same `Dockerfile` as
-  `createLocalDockerImage.zsh`).
+  only `1.2.3`, without the Git tag's leading `v` (reusing the same `Dockerfile` as
+  `createLocalDockerImage.zsh`). Versions shaped like `1.2.3-abcdef0` are reserved
+  for master images and rejected before publishing a release.
 
 ## Docker image
 
@@ -493,8 +504,10 @@ step needed.
   in that config. When the report has at least one PASS and no FAIL, BLOCKED
   or FLAKY row (`scripts/qa-report-gate.py`), a separate `publish-dockerhub`
   job pushes the image QA tested (the PR merge ref, for linux/amd64
-  and linux/arm64) to Docker Hub as `ajpahl1008/mockingbird-bank:pr-<number>`
-  and `pr-<number>-<short head sha>`, never `latest`. Only that job gets the
+  and linux/arm64) to Docker Hub. It pushes the canonical app version tag
+  `<baseVersion>-pr-<number>-<short head sha>` and keeps `pr-<number>` and
+  `pr-<number>-<short head sha>` as aliases to the same digest. To pull by
+  the reported version, use the canonical tag. Only that job gets the
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` repository secrets; without them it
   logs a warning and skips. It is not a required check.
 - **Branch protection**: the `Protect Master` ruleset on `master` requires a
@@ -595,7 +608,7 @@ step needed.
   and the trace it happened inside of cross-reference in either direction. To verify locally
   against a real trace backend:
   ```
-  docker run -d --name jaeger -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:latest
+  docker run -d --name jaeger -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:1.76.0
   MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://localhost:4318/v1/traces \
     ./gradlew bootRun
   # use the app, then:
@@ -607,16 +620,16 @@ step needed.
   already has its own metrics story; see `application.yml` for why.)
 - **Deployment observability**: `.github/workflows/publish-image.yml` records a real [GitHub
   Deployment](https://docs.github.com/en/rest/deployments/deployments) for every image it
-  publishes, then actually boots that exact image against a throwaway Postgres and waits for
-  `/actuator/health` to report healthy before marking the deployment `success` - a bad image is
-  visible as a failed deployment even though the build/push step itself already succeeded. See
+  publishes. Failed version or tag verification records a failed deployment without booting it.
+  Otherwise it boots the verified digest against a throwaway Postgres and waits for
+  `/actuator/health` to report healthy before marking the deployment `success`. See
   the repo's Deployments tab, or `gh api repos/<owner>/<repo>/deployments`.
 - **Alerting**: a real Slack incoming webhook (`SLACK_ALERTS_WEBHOOK_URL` repo secret, posting to
   `#mbb-ops`) fires on two failure paths - `ci.yml`'s `notify-on-failure` job when either CI job
   fails on a push to `master` (not on PRs - those failures are already visible directly in the
   PR), and `publish-image.yml`'s smoke-test job when a just-published image fails its
-  post-deploy health check. Both degrade to a harmless no-op (logged, not failed) if the secret
-  isn't set, so a fork/local run of these workflows doesn't break on a missing secret.
+  version and tag verification or its post-deploy health check. If the secret isn't set, both
+  log that the alert was skipped without failing the workflow.
 - **Runbooks** (`docs/runbooks/`): concrete, copy-pasteable steps for the failure modes above
   actually surfacing in production - [app won't start](docs/runbooks/app-wont-start.md),
   [database down](docs/runbooks/database-down.md),

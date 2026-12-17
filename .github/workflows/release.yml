@@ -3,7 +3,7 @@ name: Release
 # Cutting a release is one command: `git tag v1.2.3 && git push origin v1.2.3`.
 # That tag push publishes the release-drafter draft (see
 # release-drafter.yml) as a real GitHub Release under this tag, and builds +
-# pushes a Docker image to GHCR tagged with the same version - so "there's a
+# pushes a Docker image to GHCR tagged with the version without the leading v - so "there's a
 # release" and "there's a deployable image for that release" happen
 # together, not as two separately-remembered manual steps.
 on:
@@ -30,7 +30,13 @@ jobs:
     steps:
       - name: Determine version from tag
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7}$ ]]; then
+            echo "Version $version is reserved for master image tags." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Publish release from draft
         uses: release-drafter/release-drafter@v6
@@ -67,16 +73,22 @@ jobs:
         id: buildmeta
         env:
           APP_VERSION: ${{ needs.publish-release.outputs.version }}
-        run: ./scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
+        run: |
+          ./scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
+          echo "IMAGE_TAG=$IMAGE_NAME:$APP_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check image tag before pushing
+        env:
+          TAG: ${{ steps.buildmeta.outputs.IMAGE_TAG }}
+        run: bash scripts/check-image-tags.sh --preflight "$TAG"
 
       - name: Build and push
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: |
-            ${{ env.IMAGE_NAME }}:${{ needs.publish-release.outputs.version }}
-            ${{ env.IMAGE_NAME }}:latest
+          tags: ${{ steps.buildmeta.outputs.IMAGE_TAG }}
           build-args: |
             APP_VERSION=${{ steps.buildmeta.outputs.APP_VERSION }}
             GIT_COMMIT=${{ steps.buildmeta.outputs.GIT_COMMIT }}
@@ -85,3 +97,9 @@ jobs:
             GIT_COMMIT_TIME=${{ steps.buildmeta.outputs.GIT_COMMIT_TIME }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify pushed image version and tag
+        env:
+          TAG: ${{ steps.buildmeta.outputs.IMAGE_TAG }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: bash scripts/check-image-tags.sh --pushed "$DIGEST" "$TAG"

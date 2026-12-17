@@ -10,18 +10,20 @@ COPY . .
 # .dockerignore keeps .git out of the build context, so the commit/version
 # the app reports (/actuator/info, startup log, top bar) arrive as build args
 # instead - scripts/build-metadata.sh computes them for every image build
-# path. Leaving them unset still builds; the app just reports "unknown".
+# path. Leaving them unset still builds, with version <baseVersion>-unknown.
 ARG APP_VERSION=
 ARG GIT_COMMIT=
 ARG GIT_BRANCH=
 ARG GIT_DIRTY=
 ARG GIT_COMMIT_TIME=
+ARG GIT_BASE_COMMIT=
 RUN ./gradlew --no-daemon -Pvaadin.productionMode=true \
         -PappVersion="$APP_VERSION" \
         -PgitCommit="$GIT_COMMIT" \
         -PgitBranch="$GIT_BRANCH" \
         -PgitDirty="$GIT_DIRTY" \
         -PgitCommitTime="$GIT_COMMIT_TIME" \
+        -PgitBaseCommit="$GIT_BASE_COMMIT" \
         -PbuildTime="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         clean bootJar
 

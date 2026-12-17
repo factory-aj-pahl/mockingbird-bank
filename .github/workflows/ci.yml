@@ -27,6 +27,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Test build metadata and image tag guard
+        run: python3 scripts/test-build-metadata.py -v
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:

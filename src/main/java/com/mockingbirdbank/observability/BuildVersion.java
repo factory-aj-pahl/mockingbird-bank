@@ -11,11 +11,12 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Which build of the app is running: version, commit, branch and (for image builds) build time,
- * read from the {@code build-info.properties} / {@code git.properties} the Gradle build generates -
- * the same data {@code /actuator/info} serves. Backs the version label in the top bar, and logs one
- * line once the app is ready so {@code kubectl logs} answers "what's deployed" too. Either file can
- * be missing (e.g. running from an IDE without Gradle), in which case its values read "unknown".
+ * Which build of the app is running: version, commit, branch, optional PR base commit and image
+ * build time, read from the {@code build-info.properties} / {@code git.properties} Gradle generates
+ * - the same data {@code /actuator/info} serves. Backs the version label in the top bar, and logs
+ * one line once the app is ready so {@code kubectl logs} answers "what's deployed" too. Either file
+ * can be missing (e.g. running from an IDE without Gradle), in which case its values read
+ * "unknown".
  */
 @Component
 public class BuildVersion {
@@ -27,12 +28,14 @@ public class BuildVersion {
     private final String version;
     private final String commit;
     private final String branch;
+    private final Optional<String> baseCommit;
     private final Optional<Instant> buildTime;
 
     public BuildVersion(Optional<BuildProperties> build, Optional<GitProperties> git) {
         this.version = build.map(BuildProperties::getVersion).orElse(UNKNOWN);
         this.commit = git.map(GitProperties::getShortCommitId).orElse(UNKNOWN);
         this.branch = git.map(GitProperties::getBranch).orElse(UNKNOWN);
+        this.baseCommit = build.map(properties -> properties.get("baseCommit"));
         this.buildTime = build.map(BuildProperties::getTime);
     }
 
@@ -68,6 +71,7 @@ public class BuildVersion {
     public String details() {
         StringBuilder details =
                 new StringBuilder("commit ").append(commit).append(", branch ").append(branch);
+        baseCommit.ifPresent(base -> details.append(", base commit ").append(base));
         buildTime.ifPresent(time -> details.append(", built ").append(time));
         return details.toString();
     }

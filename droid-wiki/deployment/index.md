@@ -19,7 +19,7 @@ graph TD
     Tree -->|createDockerHubImage.zsh| Hub[(Docker Hub ajpahl1008/mockingbird-bank)]
     Push[Push or merge to master] --> CI[ci.yml checks]
     Push --> Publish[publish-image.yml]
-    Publish --> GHCR[(GHCR latest and sha tags)]
+    Publish --> GHCR[(GHCR app version and sha tags)]
     GHCR --> Smoke[Smoke test against throwaway Postgres]
     Smoke --> Record[GitHub Deployment status]
     Tag[Push tag vX.Y.Z] --> Release[release.yml]
