@@ -104,9 +104,10 @@ Gradle properties can be passed as `-P<name>=<value>` or set in `gradle.properti
 | `gitBranch` | `git rev-parse --abbrev-ref HEAD` (`detached` for a detached HEAD), else `unknown` | `build.gradle` lines 43-47 | Branch for `git.properties` |
 | `gitDirty` | from `git status --porcelain`, else `unknown` | `build.gradle` lines 49-51 | Adds `-dirty` to the version when `true` |
 | `gitCommitTime` | `git show -s --format=%ct HEAD` | `build.gradle` line 52 | Commit time (epoch seconds) in `git.properties`, omitted if unknown |
+| `gitBaseCommit` | unset | `build.gradle` `springBoot.buildInfo` | Written as `build.baseCommit` when supplied by a PR build |
 | `buildTime` | unset | `build.gradle` `springBoot.buildInfo` | Written as `build.time` in `build-info.properties`; when unset the field is excluded so local builds stay cacheable |
 
-When `.git` is missing and no `-P` values are passed, `gitCommitShort` becomes `unknown`, so the version reads `0.1.0-unknown`. See [Build version](../features/build-version.md).
+When `.git` is missing and no `-P` values are passed, `gitCommitShort` becomes `unknown`, so the version reads `<baseVersion>-unknown`. See [Build version](../features/build-version.md).
 
 The Gradle wrapper pins Gradle 9.5.1 in `gradle/wrapper/gradle-wrapper.properties`. The Java toolchain is 21 (`build.gradle`, `java.toolchain`).
 
@@ -123,6 +124,7 @@ Declared in `Dockerfile` and produced by `scripts/build-metadata.sh` (`--docker-
 | `GIT_BRANCH` | empty | `-PgitBranch` | |
 | `GIT_DIRTY` | empty | `-PgitDirty` | |
 | `GIT_COMMIT_TIME` | empty | `-PgitCommitTime` | |
+| `GIT_BASE_COMMIT` | empty | `-PgitBaseCommit` | Adds `build.baseCommit` for PR builds |
 | (none) | `date -u` at build time | `-PbuildTime` | Always set inside the build stage |
 
 `scripts/build-metadata.sh` honors an `APP_VERSION` env var as an override; `.github/workflows/release.yml` sets it from the tag. The runtime image exposes port 8080 and runs `java -jar app.jar`. See [Docker image](../deployment/docker-image.md).

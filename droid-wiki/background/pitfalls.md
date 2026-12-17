@@ -72,9 +72,9 @@ Spring's relaxed binding recovers word boundaries from underscores. `MOCKINGBIRD
 
 Harness substitutes `<+artifact.image>` and `<+secrets.getValue(...)>` only inside a Values YAML file, never inside raw manifests. Commit `b3f9fd0` moved them into `k8s/values.yaml`, and the manifests read them as Go templates (`{{ .Values.image }}`). Put any new Harness expression in `k8s/values.yaml` and reference it from the manifest. See [LAB cluster](../deployment/lab-cluster.md).
 
-### A plain docker build reports 0.1.0-unknown
+### A plain docker build reports an unknown commit
 
-The Docker build context excludes `.git`, so version and commit arrive as build args from `scripts/build-metadata.sh`. Without them, `build.gradle` falls back to `<baseVersion>-unknown`, so the app reports version `0.1.0-unknown` with commit and branch `unknown`. The Dockerfile comment and `AGENTS.md` say it reports just "unknown". Use `./createLocalDockerImage.zsh`, `./scripts/k3d-deploy.sh`, or pass `$(scripts/build-metadata.sh --docker-args)`. See [build version](../features/build-version.md).
+The Docker build context excludes `.git`, so version and commit arrive as build args from `scripts/build-metadata.sh`. Without them, the app reports version `<baseVersion>-unknown` with commit and branch `unknown`. Use `./createLocalDockerImage.zsh`, `./scripts/k3d-deploy.sh`, or pass `$(scripts/build-metadata.sh --docker-args)`. See [build version](../features/build-version.md).
 
 ### /actuator/metrics is not exposed
 

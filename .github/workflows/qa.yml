@@ -165,12 +165,27 @@ jobs:
         continue-on-error: true
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Collect PR build metadata
+        id: buildmeta
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: ./scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
+
       - name: Build production jar
         id: build
         if: steps.scope.outputs.run == 'true'
         continue-on-error: true
         env:
           BUILD_COMMAND: ${{ steps.cfg.outputs.build_command }}
+          ORG_GRADLE_PROJECT_appVersion: ${{ steps.buildmeta.outputs.APP_VERSION }}
+          ORG_GRADLE_PROJECT_gitCommit: ${{ steps.buildmeta.outputs.GIT_COMMIT }}
+          ORG_GRADLE_PROJECT_gitBranch: ${{ steps.buildmeta.outputs.GIT_BRANCH }}
+          ORG_GRADLE_PROJECT_gitDirty: ${{ steps.buildmeta.outputs.GIT_DIRTY }}
+          ORG_GRADLE_PROJECT_gitCommitTime: ${{ steps.buildmeta.outputs.GIT_COMMIT_TIME }}
+          ORG_GRADLE_PROJECT_gitBaseCommit: ${{ steps.buildmeta.outputs.GIT_BASE_COMMIT }}
         run: bash -c "$BUILD_COMMAND"
 
       - name: Start the app
@@ -389,10 +404,10 @@ jobs:
 
   # Publishes the image QA just tested to Docker Hub, only when the report
   # passed (see the "Evaluate QA result" step). This is the only job that
-  # gets the Docker Hub token; the agent job never sees it. PR images get
-  # pr-<number> and pr-<number>-<short head sha> tags and never latest.
-  # Like the qa job, it builds the PR merge ref, so the image matches what QA
-  # tested.
+  # gets the Docker Hub token; the agent job never sees it. The canonical
+  # tag is the app version; pr-<number> and pr-<number>-<short head sha>
+  # remain aliases for the same image. Both jobs build the PR merge ref,
+  # while the app version identifies the real PR head.
   publish-dockerhub:
     name: Push image to Docker Hub
     needs: qa
@@ -421,6 +436,7 @@ jobs:
         if: steps.creds.outputs.ok == 'true'
         uses: actions/checkout@v5
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       # Version/commit the app reports at /actuator/info - see scripts/build-metadata.sh.
@@ -428,10 +444,13 @@ jobs:
         id: buildmeta
         if: steps.creds.outputs.ok == 'true'
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          ./scripts/build-metadata.sh >> "$GITHUB_OUTPUT"
-          echo "HEAD_SHORT=${HEAD_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          metadata="$(./scripts/build-metadata.sh)"
+          head_sha="$(printf '%s\n' "$metadata" | sed -n 's/^GIT_COMMIT=//p')"
+          printf '%s\nHEAD_SHORT=%s\n' "$metadata" "${head_sha:0:7}" >> "$GITHUB_OUTPUT"
 
       - name: Derive image tags
         id: meta
@@ -442,10 +461,20 @@ jobs:
           flavor: |
             latest=false
           tags: |
+            type=raw,value=${{ steps.buildmeta.outputs.APP_VERSION }},priority=1000
             type=ref,event=pr
             type=raw,value=pr-${{ github.event.pull_request.number }}-${{ steps.buildmeta.outputs.HEAD_SHORT }}
           labels: |
             org.opencontainers.image.version=${{ steps.buildmeta.outputs.APP_VERSION }}
+            org.opencontainers.image.revision=${{ steps.buildmeta.outputs.GIT_COMMIT }}
+
+      - name: Check image tags before pushing
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          bash scripts/check-image-tags.sh --preflight "${tags[@]}"
 
       - name: Log in to Docker Hub
         if: steps.creds.outputs.ok == 'true'
@@ -473,14 +502,27 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: |
+            index,manifest:org.opencontainers.image.version=${{ steps.buildmeta.outputs.APP_VERSION }}
+            index,manifest:org.opencontainers.image.revision=${{ steps.buildmeta.outputs.GIT_COMMIT }}
           build-args: |
             APP_VERSION=${{ steps.buildmeta.outputs.APP_VERSION }}
             GIT_COMMIT=${{ steps.buildmeta.outputs.GIT_COMMIT }}
             GIT_BRANCH=${{ steps.buildmeta.outputs.GIT_BRANCH }}
             GIT_DIRTY=${{ steps.buildmeta.outputs.GIT_DIRTY }}
             GIT_COMMIT_TIME=${{ steps.buildmeta.outputs.GIT_COMMIT_TIME }}
+            GIT_BASE_COMMIT=${{ steps.buildmeta.outputs.GIT_BASE_COMMIT }}
           cache-from: type=gha,scope=dockerhub
           cache-to: type=gha,scope=dockerhub,mode=max
+
+      - name: Verify pushed image version and tags
+        if: steps.push.outcome == 'success'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          bash scripts/check-image-tags.sh --pushed "$DIGEST" "${tags[@]}"
 
       - name: Summarize pushed tags
         if: steps.push.outcome == 'success'

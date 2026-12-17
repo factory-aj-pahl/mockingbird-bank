@@ -24,7 +24,7 @@ Terms used in the code, configuration and this wiki.
 | Analytics event log | `build/logs/analytics-events.log`, the dedicated rolling file for analytics lines. |
 | Correlation ID | Per-request ID from `X-Correlation-Id` (or a new UUID), put in SLF4J MDC by `CorrelationIdFilter` and echoed in the response. |
 | Circuit breaker | Resilience4j breaker named `accounts`, `transactions` or `programs` around repository calls. When open, calls fail fast with `ServiceUnavailableException`. |
-| Build version | `<baseVersion>-<short sha>[-dirty]`, such as `0.1.0-09f771a`. Shown in the top bar and at `/actuator/info`. |
+| Build version | `<baseVersion>-<short sha>[-dirty]` for local and master builds, `<baseVersion>-pr-<number>-<short head sha>` for PR builds, and `<version>` for releases. Shown in the top bar and at `/actuator/info`. |
 | Scrubbing | Redaction of passwords, tokens, auth headers and card-like numbers from every log line by `ScrubbingMessageConverter`. |
 | Flyway baseline | `baseline-on-migrate: true`, which marks V1 as applied on databases that predate Flyway. |
 | LAB | The on-premises Kubernetes environment deployed through Harness, with an external Postgres and a MetalLB IP. |

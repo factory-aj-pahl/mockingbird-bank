@@ -180,12 +180,18 @@ vaadin {
 springBoot {
     buildInfo {
         def buildTime = optionalProperty('buildTime')
+        def baseCommit = optionalProperty('gitBaseCommit')
         if (buildTime) {
             properties {
                 time = buildTime
             }
         } else {
             excludes = ['time']
+        }
+        if (baseCommit) {
+            properties {
+                additional = ['baseCommit': baseCommit]
+            }
         }
     }
 }

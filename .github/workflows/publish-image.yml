@@ -2,7 +2,7 @@ name: Publish image
 
 # Builds the production-mode Docker image and pushes it to GitHub Container
 # Registry on every push to master, so there's always a deployable,
-# traceable image for the latest commit without a human running
+# traceable image tagged by app version and full commit SHA without a human running
 # createDockerHubImage.zsh by hand (see AGENTS.md's Docker image section for
 # that separate, manual Docker Hub path). Uses the built-in GITHUB_TOKEN -
 # no extra registry credentials to manage.
@@ -52,14 +52,22 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
+            type=raw,value=${{ steps.buildmeta.outputs.APP_VERSION }}
             type=sha,format=long
-          # metadata-action would otherwise label the image version "latest".
           labels: |
             org.opencontainers.image.version=${{ steps.buildmeta.outputs.APP_VERSION }}
 
+      - name: Check image tags before pushing
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          bash scripts/check-image-tags.sh --preflight "${tags[@]}"
+
       - name: Build and push
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -74,6 +82,14 @@ jobs:
             GIT_COMMIT_TIME=${{ steps.buildmeta.outputs.GIT_COMMIT_TIME }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify pushed image version and tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          bash scripts/check-image-tags.sh --pushed "$DIGEST" "${tags[@]}"
 
   # Records a real GitHub Deployment (visible under the repo's Environments/Deployments UI, and
   # via the Deployments API) for every image this workflow publishes, then actually boots that

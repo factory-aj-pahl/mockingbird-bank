@@ -16,13 +16,13 @@ sequenceDiagram
     GH->>RD: push event
     RD->>GH: update draft release notes
     GH->>PI: push event
-    PI->>GHCR: push latest and sha-full tags
+    PI->>GHCR: push app version and sha-full tags
     PI->>PI: boot image against Postgres, check health
     PI->>GH: Deployment status success or failure
     Dev->>GH: push tag v1.2.3
     GH->>RL: tag event
     RL->>GH: publish draft as release v1.2.3
-    RL->>GHCR: push 1.2.3 and latest tags
+    RL->>GHCR: push 1.2.3 tag
 ```
 
 ## Release notes: release-drafter
@@ -57,8 +57,9 @@ The resolved version is only a suggestion. `release.yml` uses whatever tag you p
 
 1. Logs in to GHCR with the built-in `GITHUB_TOKEN` (`packages: write`), so no extra registry credentials are needed.
 2. Runs `scripts/build-metadata.sh >> "$GITHUB_OUTPUT"` to get the version and commit.
-3. Uses `docker/metadata-action@v5` to tag the image `latest` and `sha-<full commit sha>`. It overrides the `org.opencontainers.image.version` label with the real app version, because metadata-action would otherwise set it to `latest`.
+3. Uses `docker/metadata-action@v5` to tag the image with the app version and `sha-<full commit sha>`. The OCI version label is the app version.
 4. Builds and pushes with `docker/build-push-action@v6`, passing the five build args and using the GitHub Actions cache (`type=gha`).
+5. Checks that each published tag resolves to the pushed digest and that one tag matches the version inside the image's jar. A tag check also rejects the moving `latest` tag before any push.
 
 The job exports `sha_tag: sha-${{ github.sha }}` so the second job can pull exactly the image it just pushed.
 
@@ -86,11 +87,11 @@ The Deployments API defaults `required_contexts` to every commit status on the r
 | Job | What it does |
 | --- | --- |
 | `publish-release` | Strips the `v` from the tag to get the version, then runs release-drafter with `publish: true`, `tag` and `name` set to the tag. This publishes the current draft as the real release. |
-| `publish-image` | Needs `publish-release`. Runs `build-metadata.sh` with `APP_VERSION` set to the tag version, then builds and pushes `ghcr.io/<repo>:<version>` and `ghcr.io/<repo>:latest`. |
+| `publish-image` | Needs `publish-release`. Runs `build-metadata.sh` with `APP_VERSION` set to the tag version, then builds, pushes and verifies `ghcr.io/<repo>:<version>`. |
 
 Because `APP_VERSION` overrides the computed version, tag `v0.2.0` produces an app that reports `0.2.0` at `/actuator/info`, with the commit still read from git. See [Build version](../features/build-version.md).
 
-Both `publish-image.yml` and `release.yml` push `latest`, so after the next push to `master` `latest` no longer points at the release. Pin a version or `sha-` tag when you need a specific build. Neither workflow pushes to Docker Hub; that only happens through `createDockerHubImage.zsh` (see [Docker image](docker-image.md)).
+Both workflows publish only to GHCR, using a version or `sha-` tag to identify the build. Docker Hub publishing is separate (see [Docker image](docker-image.md)).
 
 ## Cutting a release
 
@@ -112,7 +113,7 @@ The full procedure is in `docs/runbooks/rollback.md` ([runbook](../../docs/runbo
 
 1. Find the last good commit. Every push to `master` has a `sha-<commit>` image and a Deployment record with the smoke test result: `gh api 'repos/{owner}/{repo}/deployments'` (run inside the checkout, so `gh` fills in this repository).
 2. For a quick fix, `kubectl -n mockingbird-bank rollout undo deploy/mockingbird-app` returns the LAB Deployment to its previous revision.
-3. To skip past several bad revisions, re-run the Harness pipeline with the last known-good image instead of `latest` (`k8s/values.yaml` takes `image: <+artifact.image>`).
+3. To skip past several bad revisions, re-run the Harness pipeline with the last known-good version or `sha-` tag (`k8s/values.yaml` takes `image: <+artifact.image>`).
 4. Revert the bad commit through a PR so the next deploy does not bring it back.
 
 A `success` Deployment record only means the image booted against an empty Postgres on a GitHub runner. It says nothing about what LAB is running; check `/actuator/info` on the LAB service for that (see [LAB cluster](lab-cluster.md)).
