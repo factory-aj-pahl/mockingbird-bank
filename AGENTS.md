@@ -357,6 +357,35 @@ Two things feed it without any call-site code at all:
   *any* view - not just ones with their own try/catch - is tracked (`ui.unhandled_exception`,
   tagged by exception type) before falling through to Vaadin's normal error-page/logging behavior.
 
+## Delivery pipeline
+
+Every merge to `master` runs through a chain of Factory automations (remote runs on the R2D2,
+R5D4 and Vincent droid computers, owned by the repo owner; not part of this repository). R2D2's
+Linear tracker turns `feature` issues into PRs and merges them (see
+[Project management](#project-management)). From the merge commit onward:
+
+1. **Start**: the `start-delivery-pipeline` job in `.github/workflows/publish-image.yml` runs once
+   the GHCR image `sha-<full sha>` is published and has passed its smoke test. It POSTs
+   `{sha, ref, image}` to the pipeline webhook. It needs the `FACTORY_PIPELINE_WEBHOOK_URL` and
+   `FACTORY_PIPELINE_WEBHOOK_SECRET` repository secrets; without them it logs a warning and skips.
+2. **Pipeline · QA** (R5D4): checks that the SHA is on `master` and runs `./gradlew build` on
+   exactly that commit. A SHA it has already processed is ignored.
+3. **Pipeline · CVE gate** (R5D4): runs osv-scanner on the same commit. It blocks the deploy on any
+   critical/high finding (CVSS 7.0 or above) or a finding with unknown severity; medium/low
+   findings are reported only. It opens or updates a draft `cve/fix-<date>` PR whenever a fix
+   exists, and never merges it. Once a fix PR is merged, the pipeline runs again for that merge.
+4. **Pipeline · Deploy** (Vincent): pins `ghcr.io/factory-aj-pahl/mockingbird-bank:sha-<sha>` by
+   digest on deployment `mockingbird-app` in namespace `mockingbird-bank`, waits for the rollout,
+   and checks that `/actuator/health` is UP and `/actuator/info` reports this commit. It does not
+   deploy a commit older than the one running, never rolls back on its own, and never creates
+   cluster resources (including pull secrets).
+5. **Pipeline · Notify**: one Slack DM per commit, plus a deduplicated Linear issue in this project
+   when a stage stops the pipeline.
+
+Each stage ends its run with a `PIPELINE` block whose last line is `RESULT: CONTINUE` or
+`RESULT: STOP`, and the next stage acts only on `CONTINUE`. The older Docker Hub webhook deploy of
+`pr-*` images to the same namespace is paused, so PR images no longer replace `master` deploys. To
+stop the pipeline, pause the Pipeline · QA automation or remove the webhook secrets.
 ## Releases
 
 - **Release notes** (`.github/workflows/release-drafter.yml`,
@@ -519,8 +548,9 @@ step needed.
   (team "SE Demo", issue key `SED`, project id
   `dac0b4a0-ec0c-4f39-bdbb-75ee08a9d9da`). Pick up and reference work from
   there, and put the issue key (e.g. `SED-123`) in branch names and PR
-  descriptions so work traces back to its issue. An automation that watches
-  the project for new issues is planned.
+  descriptions so work traces back to its issue. R2D2's Linear tracker
+  automation watches the project for new `feature` issues and feeds the
+  [Delivery pipeline](#delivery-pipeline).
 - **Issue templates** (`.github/ISSUE_TEMPLATE/`): structured forms for bug
   reports and feature requests (both auto-labeled `triage`), plus a
   `config.yml` that disables freeform blank issues and points a suspected

@@ -204,3 +204,34 @@ jobs:
           <$run_url|View run> - image \`${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}\` never reported healthy"
           payload=$(jq -n --arg text "$text" '{text: $text}')
           curl -sf -X POST -H 'Content-type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
+
+  # Hands the merge commit to the Factory delivery pipeline (QA -> CVE gate -> deploy -> notify,
+  # see AGENTS.md "Delivery pipeline") only once its image is published and has booted healthy,
+  # so every stage downstream tests and deploys an image that already exists.
+  start-delivery-pipeline:
+    name: Start delivery pipeline
+    needs: [publish, deployment-smoke-test]
+    if: ${{ success() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Send merge commit to the pipeline webhook
+        env:
+          PIPELINE_WEBHOOK_URL: ${{ secrets.FACTORY_PIPELINE_WEBHOOK_URL }}
+          PIPELINE_WEBHOOK_SECRET: ${{ secrets.FACTORY_PIPELINE_WEBHOOK_SECRET }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          IMAGE: ${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PIPELINE_WEBHOOK_URL:-}" ] || [ -z "${PIPELINE_WEBHOOK_SECRET:-}" ]; then
+            echo "::warning::FACTORY_PIPELINE_WEBHOOK_URL or FACTORY_PIPELINE_WEBHOOK_SECRET is not set - skipping the delivery pipeline."
+            exit 0
+          fi
+          payload=$(jq -n --arg sha "$SHA" --arg ref "$REF" --arg image "$IMAGE" \
+            '{sha: $sha, ref: $ref, image: $image}')
+          curl -sf --retry 3 --retry-all-errors -X POST \
+            -H 'Content-Type: application/json' \
+            -H "X-Webhook-Secret: $PIPELINE_WEBHOOK_SECRET" \
+            --data "$payload" "$PIPELINE_WEBHOOK_URL" >/dev/null
+          echo "Delivery pipeline started for $SHA."
