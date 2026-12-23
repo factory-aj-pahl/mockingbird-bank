@@ -205,30 +205,61 @@ jobs:
           payload=$(jq -n --arg text "$text" '{text: $text}')
           curl -sf -X POST -H 'Content-type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
 
-  # Hands the merge commit to the Factory delivery pipeline (QA -> CVE gate -> deploy -> notify,
-  # see AGENTS.md "Delivery pipeline") only once its image is published and has booted healthy,
-  # so every stage downstream tests and deploys an image that already exists.
+  # Copies the smoke-tested image to Docker Hub (the registry deployments pull from) under its full
+  # commit SHA, then hands that commit to the Factory delivery pipeline (QA -> CVE gate -> deploy ->
+  # notify, see AGENTS.md "Delivery pipeline"). `imagetools create` copies the GHCR index as-is, so
+  # the Docker Hub tag has the same digest that was smoke-tested; nothing is rebuilt, and `latest`
+  # is never pushed here.
   start-delivery-pipeline:
-    name: Start delivery pipeline
+    name: Copy image to Docker Hub and start delivery pipeline
     needs: [publish, deployment-smoke-test]
     if: ${{ success() }}
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      packages: read
+    env:
+      DOCKERHUB_IMAGE: docker.io/ajpahl1008/mockingbird-bank:${{ github.sha }}
     steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Copy the smoke-tested image to Docker Hub
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          SOURCE: ${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "::warning::DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not set - skipping the Docker Hub copy and the delivery pipeline."
+            exit 0
+          fi
+          echo "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker buildx imagetools create --tag "$DOCKERHUB_IMAGE" "$SOURCE"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
       - name: Send merge commit to the pipeline webhook
+        if: ${{ steps.dockerhub.outputs.pushed == 'true' }}
         env:
           PIPELINE_WEBHOOK_URL: ${{ secrets.FACTORY_PIPELINE_WEBHOOK_URL }}
           PIPELINE_WEBHOOK_SECRET: ${{ secrets.FACTORY_PIPELINE_WEBHOOK_SECRET }}
           SHA: ${{ github.sha }}
           REF: ${{ github.ref }}
-          IMAGE: ${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}
         run: |
           set -euo pipefail
           if [ -z "${PIPELINE_WEBHOOK_URL:-}" ] || [ -z "${PIPELINE_WEBHOOK_SECRET:-}" ]; then
             echo "::warning::FACTORY_PIPELINE_WEBHOOK_URL or FACTORY_PIPELINE_WEBHOOK_SECRET is not set - skipping the delivery pipeline."
             exit 0
           fi
-          payload=$(jq -n --arg sha "$SHA" --arg ref "$REF" --arg image "$IMAGE" \
+          payload=$(jq -n --arg sha "$SHA" --arg ref "$REF" --arg image "$DOCKERHUB_IMAGE" \
             '{sha: $sha, ref: $ref, image: $image}')
           curl -sf --retry 3 --retry-all-errors -X POST \
             -H 'Content-Type: application/json' \

@@ -365,16 +365,20 @@ Linear tracker turns `feature` issues into PRs and merges them (see
 [Project management](#project-management)). From the merge commit onward:
 
 1. **Start**: the `start-delivery-pipeline` job in `.github/workflows/publish-image.yml` runs once
-   the GHCR image `sha-<full sha>` is published and has passed its smoke test. It POSTs
-   `{sha, ref, image}` to the pipeline webhook. It needs the `FACTORY_PIPELINE_WEBHOOK_URL` and
-   `FACTORY_PIPELINE_WEBHOOK_SECRET` repository secrets; without them it logs a warning and skips.
+   the image is built and has passed its smoke test. It copies that image, unchanged and with the
+   same digest, to Docker Hub as `ajpahl1008/mockingbird-bank:<full sha>`, then POSTs
+   `{sha, ref, image}` to the pipeline webhook. The copy needs the `DOCKERHUB_USERNAME`/
+   `DOCKERHUB_TOKEN` repository secrets, and the webhook call needs `FACTORY_PIPELINE_WEBHOOK_URL`
+   and `FACTORY_PIPELINE_WEBHOOK_SECRET`; each step logs a warning and skips when its secrets are
+   missing (no Docker Hub image means no pipeline run).
 2. **Pipeline · QA** (R5D4): checks that the SHA is on `master` and runs `./gradlew build` on
-   exactly that commit. A SHA it has already processed is ignored.
+   exactly that commit, and confirms the Docker Hub tag exists. A SHA that already got a PASS or
+   FAIL is ignored; one that hit an environment ERROR is retried.
 3. **Pipeline · CVE gate** (R5D4): runs osv-scanner on the same commit. It blocks the deploy on any
    critical/high finding (CVSS 7.0 or above) or a finding with unknown severity; medium/low
    findings are reported only. It opens or updates a draft `cve/fix-<date>` PR whenever a fix
    exists, and never merges it. Once a fix PR is merged, the pipeline runs again for that merge.
-4. **Pipeline · Deploy** (Vincent): pins `ghcr.io/factory-aj-pahl/mockingbird-bank:sha-<sha>` by
+4. **Pipeline · Deploy** (Vincent): pins `docker.io/ajpahl1008/mockingbird-bank:<sha>` by
    digest on deployment `mockingbird-app` in namespace `mockingbird-bank`, waits for the rollout,
    and checks that `/actuator/health` is UP and `/actuator/info` reports this commit. It does not
    deploy a commit older than the one running, never rolls back on its own, and never creates
@@ -386,6 +390,7 @@ Each stage ends its run with a `PIPELINE` block whose last line is `RESULT: CONT
 `RESULT: STOP`, and the next stage acts only on `CONTINUE`. The older Docker Hub webhook deploy of
 `pr-*` images to the same namespace is paused, so PR images no longer replace `master` deploys. To
 stop the pipeline, pause the Pipeline · QA automation or remove the webhook secrets.
+
 ## Releases
 
 - **Release notes** (`.github/workflows/release-drafter.yml`,
@@ -423,7 +428,9 @@ to Docker Hub directly. The automated Docker Hub path is the
 `publish-dockerhub` job in `.github/workflows/qa.yml`: it pushes a PR's image
 only after that PR's QA report passes (see
 [Security & CI](#security--ci)). `.github/workflows/publish-image.yml`
-separately publishes to GHCR on every push to `master`. The Dockerfile's
+separately publishes to GHCR on every push to `master`, and once that image passes
+its smoke test, copies it to Docker Hub as `ajpahl1008/mockingbird-bank:<full sha>`
+(see [Delivery pipeline](#delivery-pipeline)). Deployments pull from Docker Hub. The Dockerfile's
 build stage runs on the build host's own platform (`$BUILDPLATFORM`), so
 multi-arch builds compile the jar once instead of under QEMU emulation.
 Only BuildKit sets `$BUILDPLATFORM`, so every image build needs BuildKit.
@@ -523,8 +530,9 @@ step needed.
   or FLAKY row (`scripts/qa-report-gate.py`), a separate `publish-dockerhub`
   job pushes the image QA tested (the PR merge ref, for linux/amd64
   and linux/arm64) to Docker Hub as `ajpahl1008/mockingbird-bank:pr-<number>`
-  and `pr-<number>-<short head sha>`, never `latest`. Only that job gets the
-  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` repository secrets; without them it
+  and `pr-<number>-<short head sha>`, never `latest`. That job and
+  `publish-image.yml`'s `start-delivery-pipeline` job are the only ones that get the
+  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` repository secrets; without them each
   logs a warning and skips. It is not a required check.
 - **Branch protection**: the `Protect Master` ruleset on `master` requires a
   pull request and five status checks (`Build and test`, `Fast checks (lint,
