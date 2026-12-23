@@ -33,11 +33,12 @@ The runtime image contains a JRE and one jar, nothing else from the source tree.
 | `GIT_BRANCH` | `-PgitBranch` | Branch in `git.properties` |
 | `GIT_DIRTY` | `-PgitDirty` | Dirty flag |
 | `GIT_COMMIT_TIME` | `-PgitCommitTime` | Commit time (epoch seconds) |
+| `GIT_BASE_COMMIT` | `-PgitBaseCommit` | Master commit included in the PR merge ref; omitted for other builds |
 | (none) | `-PbuildTime` | Set inside the build from `date -u`, so only image builds carry a build time |
 
 The run stage also sets `org.opencontainers.image.title="mockingbird-bank"` and a `description` label. The description is set explicitly so the Ubuntu text from the JRE base image does not show through. Read them with `docker inspect`.
 
-A `docker build .` without build args still succeeds. Commit and branch then read `unknown` and the version becomes `0.1.0-unknown`. The resolution rules are described in [Build version](../features/build-version.md).
+A `docker build .` without build args still succeeds. Commit and branch then read `unknown` and the version becomes `<baseVersion>-unknown`. The resolution rules are described in [Build version](../features/build-version.md).
 
 ## .dockerignore
 
@@ -96,11 +97,12 @@ The host port 8090 is fixed in the script; the container side is always 8080 unl
 
 | Registry | Pushed by | Tags | Platforms |
 | --- | --- | --- | --- |
+| Docker Hub `ajpahl1008/mockingbird-bank` | `.github/workflows/qa.yml` after passing PR QA | App version `<baseVersion>-pr-<number>-<short head sha>`; aliases `pr-<number>`, `pr-<number>-<short head sha>` | amd64 and arm64 |
 | Docker Hub `ajpahl1008/mockingbird-bank` | `createDockerHubImage.zsh`, by hand | The given `<version>` | arm64 and amd64 |
-| GHCR `ghcr.io/<owner>/<repo>` | `.github/workflows/publish-image.yml` on every push to `master` | `latest`, `sha-<full sha>` | Runner default (amd64) |
-| GHCR `ghcr.io/<owner>/<repo>` | `.github/workflows/release.yml` on a `v*.*.*` tag | `<version>`, `latest` | Runner default (amd64) |
+| GHCR `ghcr.io/<owner>/<repo>` | `.github/workflows/publish-image.yml` on every push to `master` | `<baseVersion>-<short sha>`, `sha-<full sha>` | Runner default (amd64) |
+| GHCR `ghcr.io/<owner>/<repo>` | `.github/workflows/release.yml` on a `v*.*.*` tag | `<version>` (no leading `v`) | Runner default (amd64) |
 
-The workflows are covered in [Releases](releases.md). The k3d deploy builds a native-arch image and never pushes it; see [Local k3d](local-k3d.md).
+The publish workflows reject `latest` and verify that the app version is a tag at the pushed digest. The PR aliases point to that same digest. See [Releases](releases.md) for GHCR publishing. The k3d deploy builds a native-arch image and never pushes it; see [Local k3d](local-k3d.md).
 
 ## Key source files
 

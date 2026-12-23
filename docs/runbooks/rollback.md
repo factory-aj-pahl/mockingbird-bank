@@ -5,12 +5,12 @@ Symptoms: the newest deploy is the actual problem - errors/crashes started right
 
 ## 1. Confirm which deploy is bad, and find the last good one
 
-Every push to `master` that gets built produces a GHCR image tagged both `latest` and
+Every push to `master` that gets built produces a GHCR image tagged both `<app version>` and
 `sha-<full commit sha>` (`.github/workflows/publish-image.yml`), and records a real [GitHub
 Deployment](https://github.com/ajpahl1008/mockingbird-bank/deployments) with a `success`/
-`failure` status from that workflow's post-publish smoke test (it actually boots the image
-against Postgres and checks `/actuator/health` before marking it successful - a deploy marked
-`failure` there never passed even that basic bar). Check that list (or `git log --oneline
+`failure` status. An image that fails version or tag verification is recorded without booting
+it. Otherwise, the workflow boots the verified digest against Postgres and checks
+`/actuator/health` before marking it successful. Check that list (or `git log --oneline
 master`) to find the last commit sha whose deployment was healthy.
 
 ```bash
@@ -36,8 +36,8 @@ still known-good - check the deployment history from step 1 first.
 
 `k8s/values.yaml`'s `image: <+artifact.image>` is resolved by whatever deploy pipeline promotes
 an image (the values file is deliberately the only place a Harness expression is written - see
-the comment in that file). Point that same pipeline at the last known-good `sha-<commit>` tag
-from step 1 instead of `latest`, and re-run it. This is the right choice when more than one bad
+the comment in that file). Point that same pipeline at the last known-good version or
+`sha-<commit>` tag from step 1, and re-run it. This is the right choice when more than one bad
 revision has landed since the last good one, since `rollout undo` alone won't skip past a bad
 intermediate revision cleanly.
 

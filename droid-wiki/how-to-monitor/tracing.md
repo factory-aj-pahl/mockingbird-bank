@@ -32,7 +32,7 @@ Earlier builds fell back to `http://localhost:4318/v1/traces`, so every environm
 From the "Distributed tracing" section of `AGENTS.md`:
 
 ```bash
-docker run -d --name jaeger -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:latest
+docker run -d --name jaeger -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:1.76.0
 MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT=http://localhost:4318/v1/traces \
   ./gradlew bootRun
 # use the app, then:

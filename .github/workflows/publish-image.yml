@@ -2,7 +2,7 @@ name: Publish image
 
 # Builds the production-mode Docker image and pushes it to GitHub Container
 # Registry on every push to master, so there's always a deployable,
-# traceable image for the latest commit without a human running
+# traceable image tagged by app version and full commit SHA without a human running
 # createDockerHubImage.zsh by hand (see AGENTS.md's Docker image section for
 # that separate, manual Docker Hub path). Uses the built-in GITHUB_TOKEN -
 # no extra registry credentials to manage.
@@ -26,9 +26,8 @@ jobs:
     name: Build and push image
     runs-on: ubuntu-latest
     outputs:
-      # The one tag format the smoke-test job below can rely on regardless of what else
-      # docker/metadata-action's tags list contains - full-length so it's unambiguous.
-      sha_tag: sha-${{ github.sha }}
+      # Keep this output when the push succeeded but the verification step failed.
+      pushed_digest: ${{ steps.push.outcome == 'success' && steps.push.outputs.digest || '' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -52,14 +51,22 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest
+            type=raw,value=${{ steps.buildmeta.outputs.APP_VERSION }}
             type=sha,format=long
-          # metadata-action would otherwise label the image version "latest".
           labels: |
             org.opencontainers.image.version=${{ steps.buildmeta.outputs.APP_VERSION }}
 
+      - name: Check image tags before pushing
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          bash scripts/check-image-tags.sh --preflight "${tags[@]}"
+
       - name: Build and push
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -75,23 +82,31 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Records a real GitHub Deployment (visible under the repo's Environments/Deployments UI, and
-  # via the Deployments API) for every image this workflow publishes, then actually boots that
-  # exact image against a throwaway Postgres and waits for /actuator/health to report healthy -
-  # not just "the build succeeded", but "the artifact that got pushed actually starts and can
-  # reach its database". The deployment is marked success/failure accordingly, so a bad image
-  # is visible as a failed deployment even though publish itself already succeeded.
+      - name: Verify pushed image version and tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mapfile -t tags <<< "$TAGS"
+          bash scripts/check-image-tags.sh --pushed "$DIGEST" "${tags[@]}"
+
+  # Record every successful push, even if version verification failed afterward.
+  # Only a verified image is booted, pinned to its digest rather than a tag.
   deployment-smoke-test:
     name: Post-publish deployment smoke test
     needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.pushed_digest != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       deployments: write
       packages: read
+    env:
+      PUBLISH_RESULT: ${{ needs.publish.result }}
+      IMAGE_DIGEST: ${{ needs.publish.outputs.pushed_digest }}
     services:
       postgres:
-        image: postgres:16-alpine
+        image: ${{ needs.publish.result == 'success' && 'postgres:16-alpine' || '' }}
         env:
           POSTGRES_DB: mydatabase
           POSTGRES_USER: admin
@@ -116,18 +131,26 @@ jobs:
           # all running in parallel with this workflow, not a prerequisite for it) is still
           # pending or has failed for an unrelated reason. That's a raw JSON body, not
           # per-field -f/-F, hence --input here instead.
+          if [ "$PUBLISH_RESULT" = "success" ]; then
+            description="Smoke test: $IMAGE_NAME@$IMAGE_DIGEST"
+          else
+            description="Verification failed: $IMAGE_NAME@$IMAGE_DIGEST"
+          fi
           payload=$(jq -n \
-            --arg ref "${{ github.sha }}" \
-            --arg description "Smoke test for ${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}" \
+            --arg ref "$GITHUB_SHA" \
+            --arg description "$description" \
             '{ref: $ref, environment: "production", auto_merge: false, required_contexts: [], description: $description}')
-          deployment_id=$(echo "$payload" | gh api "repos/${{ github.repository }}/deployments" --input - --jq .id)
+          deployment_id=$(echo "$payload" | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
           echo "id=$deployment_id" >> "$GITHUB_OUTPUT"
-          gh api "repos/${{ github.repository }}/deployments/$deployment_id/statuses" \
-            -f state=in_progress \
-            -f description="Booting the published image and waiting on /actuator/health" \
-            >/dev/null
+          if [ "$PUBLISH_RESULT" = "success" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment_id/statuses" \
+              -f state=in_progress \
+              -f description="Booting the published image and waiting on /actuator/health" \
+              >/dev/null
+          fi
 
       - name: Log in to GHCR
+        if: needs.publish.result == 'success'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -135,7 +158,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull the image that was just published
-        run: docker pull "${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}"
+        if: needs.publish.result == 'success'
+        run: docker pull "$IMAGE_NAME@$IMAGE_DIGEST"
 
       # --network host: the Postgres service container above publishes to the runner's own
       # localhost (GitHub Actions' standard pattern for job-level services on ubuntu-latest,
@@ -143,13 +167,14 @@ jobs:
       # network namespace to reach it at localhost:5432 without extra Docker networking setup.
       - name: Boot the image and wait for a healthy /actuator/health
         id: smoke_test
+        if: needs.publish.result == 'success'
         run: |
           set -euo pipefail
           docker run -d --name smoke-test --network host \
             -e SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/mydatabase \
             -e SPRING_DATASOURCE_USERNAME=admin \
             -e SPRING_DATASOURCE_PASSWORD=secret \
-            "${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}"
+            "$IMAGE_NAME@$IMAGE_DIGEST"
 
           healthy=false
           for _ in $(seq 1 30); do
@@ -168,40 +193,52 @@ jobs:
           echo "Published image is healthy."
 
       - name: Report deployment status
-        if: always()
+        if: always() && steps.create-deployment.outputs.id != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ steps.create-deployment.outputs.id }}
+          SMOKE_OUTCOME: ${{ steps.smoke_test.outcome }}
         run: |
           set -euo pipefail
-          if [ "${{ steps.smoke_test.outcome }}" = "success" ]; then
+          if [ "$PUBLISH_RESULT" != "success" ]; then
+            state=failure
+            description="Published image did not pass version and tag verification"
+          elif [ "$SMOKE_OUTCOME" = "success" ]; then
             state=success
             description="Published image booted and /actuator/health reported UP"
           else
             state=failure
             description="Published image failed to boot or become healthy - see job logs"
           fi
-          gh api "repos/${{ github.repository }}/deployments/${{ steps.create-deployment.outputs.id }}/statuses" \
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
             -f state="$state" \
             -f description="$description" \
             >/dev/null
 
       - name: Clean up smoke test container
-        if: always()
+        if: always() && needs.publish.result == 'success'
         run: docker rm -f smoke-test || true
 
-      - name: Notify Slack if the deployment smoke test failed
-        if: failure()
+      - name: Notify Slack if verification or the smoke test failed
+        if: ${{ !cancelled() && (failure() || needs.publish.result == 'failure') }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
             echo "SLACK_ALERTS_WEBHOOK_URL secret not set - skipping Slack notification." >&2
             exit 0
           fi
-          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          text=":red_circle: *Published image failed its post-deploy health check*
-          <$run_url|View run> - image \`${{ env.IMAGE_NAME }}:${{ needs.publish.outputs.sha_tag }}\` never reported healthy"
+          if [ "$PUBLISH_RESULT" = "success" ]; then
+            title="Published image failed its post-deploy health check"
+            reason="never reported healthy"
+          else
+            title="Published image failed version and tag verification"
+            reason="was not booted"
+          fi
+          text=":red_circle: *$title*
+          <$RUN_URL|View run> - pushed image \`$IMAGE_NAME@$IMAGE_DIGEST\` $reason"
           payload=$(jq -n --arg text "$text" '{text: $text}')
           curl -sf -X POST -H 'Content-type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL"
 

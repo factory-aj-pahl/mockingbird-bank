@@ -90,7 +90,7 @@ A push to `master` starts:
 | Workflow | Result |
 | --- | --- |
 | `.github/workflows/ci.yml` | Same two jobs; Slack alert to `#mbb-ops` on failure if `SLACK_ALERTS_WEBHOOK_URL` is set |
-| `.github/workflows/publish-image.yml` | Builds the production image, pushes `ghcr.io/<repo>:latest` and `:sha-<full sha>`, then the `deployment-smoke-test` job records a GitHub Deployment, boots that image against a throwaway Postgres, and marks the deployment `success` only if `/actuator/health` reports `UP` within about 60 seconds |
+| `.github/workflows/publish-image.yml` | Builds the production image, pushes and verifies the app version and `sha-<full sha>` tags, then the `deployment-smoke-test` job records a GitHub Deployment, boots that image against a throwaway Postgres, and marks the deployment `success` only if `/actuator/health` reports `UP` within about 60 seconds |
 | `.github/workflows/release-drafter.yml` | Updates the draft GitHub Release |
 | `.github/workflows/dast.yml` | OWASP ZAP baseline scan of a production jar; report uploaded as an artifact, never fails the build |
 | `.github/workflows/codeql.yml`, `.github/workflows/secret-scan.yml` | Same scans as on the PR |
@@ -109,7 +109,7 @@ git tag v1.2.3
 git push origin v1.2.3
 ```
 
-`.github/workflows/release.yml` publishes the draft as release `v1.2.3` and pushes an image tagged `1.2.3` (the `v` is stripped) and `latest`. See [Releases](../deployment/releases.md).
+`.github/workflows/release.yml` publishes the draft as release `v1.2.3` and pushes an image tagged `1.2.3` (the `v` is stripped). See [Releases](../deployment/releases.md).
 
 ## Dependency updates
 

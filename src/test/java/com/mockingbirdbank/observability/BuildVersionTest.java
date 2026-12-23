@@ -6,10 +6,14 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.actuate.info.BuildInfoContributor;
+import org.springframework.boot.actuate.info.GitInfoContributor;
+import org.springframework.boot.actuate.info.Info;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.info.GitProperties;
 
@@ -33,6 +37,22 @@ class BuildVersionTest {
     }
 
     @Test
+    void pullRequestVersionNamesTheHeadAndIncludesTheTestedBaseInDetails() {
+        Properties entries = new Properties();
+        entries.setProperty("version", "0.3.0-pr-23-09f771a");
+        entries.setProperty("baseCommit", "ddec320e1ee649dde2f8bf32c480fe0be937bef5");
+        BuildVersion buildVersion =
+                new BuildVersion(
+                        Optional.of(new BuildProperties(entries)), Optional.of(git("feature/pr")));
+
+        assertThat(buildVersion.displayVersion()).isEqualTo("0.3.0-pr-23-09f771a");
+        assertThat(buildVersion.details())
+                .isEqualTo(
+                        "commit 09f771a, branch feature/pr, base commit"
+                                + " ddec320e1ee649dde2f8bf32c480fe0be937bef5");
+    }
+
+    @Test
     void displayVersionIsJustTheVersionWhenItAlreadyNamesTheCommit() {
         BuildVersion buildVersion =
                 new BuildVersion(
@@ -40,6 +60,30 @@ class BuildVersionTest {
                         Optional.of(git("master")));
 
         assertThat(buildVersion.displayVersion()).isEqualTo("0.1.0-09f771a-dirty");
+    }
+
+    @Test
+    void actuatorInfoKeepsShortHeadIdWithSeparateBaseCommit() {
+        Properties entries = new Properties();
+        String base = "ddec320e1ee649dde2f8bf32c480fe0be937bef5";
+        String version = "0.3.0-pr-23-09f771a";
+        entries.setProperty("version", version);
+        entries.setProperty("baseCommit", base);
+        GitProperties git = git("feature/pr");
+        Info.Builder info = new Info.Builder();
+        new BuildInfoContributor(new BuildProperties(entries)).contribute(info);
+        new GitInfoContributor(git).contribute(info);
+
+        assertThat(git.getCommitId()).isEqualTo(FULL_COMMIT);
+        assertThat(info.build().getDetails())
+                .containsEntry("build", Map.of("version", version, "baseCommit", base))
+                .containsEntry(
+                        "git",
+                        Map.of(
+                                "branch",
+                                "feature/pr",
+                                "commit",
+                                Map.of("id", FULL_COMMIT.substring(0, 7))));
     }
 
     @Test

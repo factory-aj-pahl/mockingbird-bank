@@ -84,7 +84,8 @@ The two summary files are computed by regex over each tool's XML report rather t
 | --- | --- |
 | `scripts/dev-up.sh` | `docker compose up -d --wait`, then `exec ./gradlew bootRun`. Postgres keeps its volume between runs |
 | `scripts/run-interactive-qa.sh` | Throwaway Postgres on 5433, `bootRun`, Playwright suite, full teardown. See [Testing](testing.md#browser-qa-with-playwright) |
-| `scripts/build-metadata.sh` | Prints `APP_VERSION`, `GIT_COMMIT`, `GIT_BRANCH`, `GIT_DIRTY`, `GIT_COMMIT_TIME` as `KEY=value` lines, or `--build-arg` flags with `--docker-args`. Honors an `APP_VERSION` override |
+| `scripts/build-metadata.sh` | Prints build metadata as `KEY=value` lines, or `--build-arg` flags with `--docker-args`. Honors an `APP_VERSION` override and includes `GIT_BASE_COMMIT` in PR builds |
+| `scripts/check-image-tags.sh` | Rejects `latest` before pushing and checks that the pushed jar version matches a tag at the pushed digest |
 | `scripts/k3d-deploy.sh` | Build, import and deploy to the local k3d cluster, plus `status`, `logs`, `down`. See [Local k3d](../deployment/local-k3d.md) |
 | `scripts/validate-agents-md.sh` | Described above |
 | `scripts/bootstrap-lab-db.sql` | Creates the dedicated LAB database. See [LAB cluster](../deployment/lab-cluster.md) |
@@ -116,9 +117,9 @@ The two summary files are computed by regex over each tool's XML report rather t
 | `.github/workflows/codeql.yml` | Push and PR to `master`, Mondays 03:17 UTC | CodeQL `java-kotlin` with autobuild |
 | `.github/workflows/secret-scan.yml` | Push and PR to `master` | gitleaks over full history; fails the check on a hit |
 | `.github/workflows/dast.yml` | Push to `master`, Mondays 04:23 UTC, manual | Production jar against `postgres:17`, OWASP ZAP baseline on `/login`, report artifact kept 30 days, never fails |
-| `.github/workflows/publish-image.yml` | Push to `master` | Push image to GHCR as `latest` and `sha-<sha>`, record a GitHub Deployment, boot-and-health smoke test, Slack alert on failure |
+| `.github/workflows/publish-image.yml` | Push to `master` | Push image to GHCR with app version and `sha-<full sha>` tags, record a GitHub Deployment, boot-and-health smoke test, Slack alert on failure |
 | `.github/workflows/release-drafter.yml` | Push to `master` | Update the draft release notes from PR labels |
-| `.github/workflows/release.yml` | Tag `v*.*.*` | Publish the draft release, push image tagged with the version (no `v`) and `latest` |
+| `.github/workflows/release.yml` | Tag `v*.*.*` | Publish the draft release, push image tagged with the version (no `v`) |
 | `.github/workflows/labeler.yml` | `pull_request_target` opened, synchronize, reopened | Sync `area: *` labels from `.github/labeler.yml` |
 | `.github/workflows/stale.yml` | Daily 06:00 UTC, manual | Mark issues and PRs stale after 60 days, close 14 days later; drafts and `priority: high`, `pinned`, `security` exempt |
 | `.github/workflows/droid-review.yml` | PR opened, ready for review, reopened | Factory Droid automatic code and security review on non-draft PRs |
