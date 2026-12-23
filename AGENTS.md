@@ -11,7 +11,7 @@ registration; it seeds two demo account holders on first run (see
 
 ## Tech stack
 
-- Java 21, Spring Boot 4.1.1, Spring Data JPA, Spring Security
+- Java 21, Spring Boot 4.1.3, Spring Data JPA, Spring Security
 - Vaadin 25.3.0 (Flow + React components) for the UI - frontend build is handled
   entirely by the Vaadin Gradle plugin; there's no separate `npm run dev`.
 - PostgreSQL, schema-managed by Flyway (`src/main/resources/db/migration`)
